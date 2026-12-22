@@ -252,6 +252,22 @@ function solve(A, b) {
   return h;
 }
 
+// Normalised image box [x0, y0, x1, y1] around the board incl. flights sticking out (r = 260 mm), clamped to the frame.
+export function boardBox(Hinv) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < 36; i++) {
+    const a = i / 18 * Math.PI, [x, y] = apply(Hinv, 260 * Math.cos(a), 260 * Math.sin(a));
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  return [Math.max(0, x0), Math.max(0, y0), Math.min(1, x1), Math.min(1, y1)];
+}
+
+// Camera zoom (around the frame centre) that makes the box fill ~90% of the frame without cutting it off.
+export function zoomFor([x0, y0, x1, y1]) {
+  const off = Math.max(0.5 - x0, x1 - 0.5, 0.5 - y0, y1 - 0.5);
+  return Math.max(1, 0.45 / off);
+}
+
 // ---------- Automatic board detection (no manual calibration)
 // Pixel class: 1 = red, 2 = green (the double/triple rings and the bull), 0 = anything else.
 export function colorClass(px, n) {
@@ -284,7 +300,7 @@ function fitEllipse(pts) {
 export function detectBoard(px, w, h) {
   const cls = colorClass(px, w * h), xs = [], ys = [];
   for (let i = 0; i < cls.length; i++) if (cls[i]) { xs.push(i % w); ys.push((i / w) | 0); }
-  if (xs.length < w * h * 0.005) return null;
+  if (xs.length < w * h * 0.001) return null; // a far-away board covers only ~0.3% of the frame with red/green
   const med = a => a.sort((p, q) => p - q)[a.length >> 1];
   let cx = med(xs), cy = med(ys), e = null;
   for (let pass = 0; pass < 3; pass++) { // later passes cast the rays from the fitted centre

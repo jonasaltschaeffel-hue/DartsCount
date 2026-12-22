@@ -16,7 +16,7 @@ Darts-Zähler als Web-App fürs iPhone. Die Handykamera erkennt geworfene Darts 
   - Bob's 27
   - Halve It
   - Killer (ab 2 Spielern)
-- **Kamera-Erkennung:** findet die Scheibe automatisch (ohne Kalibrieren) und erkennt jeden neuen Dart
+- **Kamera-Erkennung:** findet die Scheibe automatisch (ohne Kalibrieren), zoomt auf sie und erkennt jeden neuen Dart
 - **Zählen:** Bust-Regeln, Durchschnitt pro 3 Darts, Rückgängig, Revanche mit wechselndem Anwurf
 - **Speichern:** Spieler, laufendes Spiel und Verlauf bleiben im Browser gespeichert (localStorage)
 
@@ -35,6 +35,19 @@ Die App ist eine statische Seite ohne Build-Schritt. Für die Kamera braucht sie
 3. „Kamera an“ tippen. Die App sucht die Scheibe selbst; die ganze Scheibe muss im Bild sein, die 20 oben.
 4. Sobald das grüne Netz auf der Scheibe liegt, ist sie erkannt. Passt es nicht (oder wurde das Handy bewegt): „Scheibe neu suchen“.
 5. Nach jeder Aufnahme die Darts ziehen und „Darts gezogen“ tippen.
+
+### Entfernung
+
+Die App zoomt automatisch auf die Scheibe: Sie wertet nur den Ausschnitt mit der Scheibe in voller Kameraauflösung (1920 × 1080) aus, und die Vorschau zoomt mit. Wo der Browser echten Kamera-Zoom anbietet, nutzt sie den zusätzlich (Safari auf dem iPhone bietet ihn meist nicht an).
+
+Gerechnet für die Hauptkamera (1×), Handy quer; nicht mit einem echten iPhone gemessen:
+
+| Abstand Handy–Scheibe | Scheibe im Bild | Ergebnis |
+| --- | --- | --- |
+| bis ca. 1,5 m | groß | sehr genau, aber das Handy steht nah an der Wurflinie |
+| 1,5–2,5 m | 10–20 % der Bildbreite | **empfohlen**: Scheibe wird gefunden, ca. 1,5–2 mm pro Pixel |
+| 2,5–3 m | 7–10 % | wird meist noch gefunden, Doppel und Triple werden ungenauer |
+| über 3 m | unter 7 % | Scheibe wird nicht mehr gefunden |
 
 Falsch erkannte Darts mit „Rückgängig“ entfernen und über das Ziffernfeld eintragen.
 

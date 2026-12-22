@@ -1,6 +1,6 @@
 // Run: node test.mjs
 import assert from 'node:assert/strict';
-import { SEGS, detectBoard, scoreAt, replay, homography, apply, findTip, botThrow, aimPoint, botAim, label } from './game.js';
+import { SEGS, detectBoard, boardBox, zoomFor, scoreAt, replay, homography, apply, findTip, botThrow, aimPoint, botAim, label } from './game.js';
 
 // Scoring
 assert.deepEqual(scoreAt(0, 0), { seg: 25, mult: 2 });
@@ -130,5 +130,17 @@ for (const [name, toImg, clutter] of [
   }
 }
 assert.equal(detectBoard(new Uint8ClampedArray(400 * 300 * 4).fill(120), 400, 300), null); // empty wall
+
+// Far away: board only ~16% of the frame width (0.25 px per mm) -> found roughly, then zoom + crop
+for (const [cx, zoom] of [[400, 3.1], [650, 1.14]]) {
+  const w = 800, h = 450, toImg = ([x, y]) => [cx + x * 0.25, 225 - y * 0.25], pts = detectBoard(frame(w, h, toImg), w, h);
+  assert(pts, 'weit weg: keine Scheibe gefunden');
+  const Hd = homography(pts, BP), Hinv = homography(BP, BP.map(toImg).map(([x, y]) => [x / w, y / h]));
+  const err = Math.max(...[[0, 103], [166, 0], [0, 0]].map(b => Math.hypot(...apply(Hd, ...apply(Hinv, ...b)).map((v, k) => v - b[k]))));
+  assert(err < 10, `weit weg: ${err.toFixed(1)} mm daneben`);
+  const box = boardBox(homography(BP, pts));
+  assert(Math.abs(box[0] - (cx - 65) / w) < 0.02 && Math.abs(box[3] - 290 / h) < 0.02, 'Ausschnitt falsch: ' + box);
+  assert(Math.abs(zoomFor(box) - zoom) < 0.15, `Zoom ${zoomFor(box).toFixed(2)} statt ${zoom}`); // off-centre board: less zoom so it stays in view
+}
 
 console.log('alle Tests ok');

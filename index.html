@@ -35,7 +35,8 @@ button{cursor:pointer}button:disabled{opacity:.35}
 .turn div{background:var(--card);border-radius:10px;text-align:center;padding:8px 0;font-size:26px;font-weight:600;min-height:52px}
 .pad{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:12px}
 .pad button{padding:0;font-size:21px;font-weight:600}.pad .on{background:var(--gold);border-color:var(--gold);color:#000}
-.cam{position:relative;margin-top:10px}.cam video{width:100%;display:block;border-radius:10px;background:#000}
+.cam{position:relative;margin-top:10px;overflow:hidden;border-radius:10px;background:#000}.cam video{width:100%;display:block}
+#camView{position:relative;transform-origin:0 0;transition:transform .4s}@media(prefers-reduced-motion:reduce){#camView{transition:none}}
 .cam canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .win{background:var(--green);color:#fff;font-size:30px;font-weight:700;text-align:center}
 .bust{color:var(--red);font-weight:600}
@@ -86,7 +87,7 @@ input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)
     <div><div id="turn" class="turn"></div><p id="info" class="small"></p></div>
   </div>
   <div id="camBox" hidden>
-    <div class="cam"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas></div>
+    <div class="cam"><div id="camView"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas></div></div>
     <div class="row"><button id="redetect">Scheibe neu suchen</button><button id="pulled" class="primary grow" hidden>Darts gezogen</button></div>
     <div id="camStatus" class="small"></div>
   </div>
@@ -97,7 +98,7 @@ input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)
 <canvas id="work" hidden></canvas>
 
 <script type="module">
-import { SEGS, R, BOTS, MODES, detectBoard, scoreAt, label, avg, replay, botAim, botThrow, killerNumbers, homography, apply, findTip } from './game.js';
+import { SEGS, R, BOTS, MODES, detectBoard, boardBox, zoomFor, scoreAt, label, avg, replay, botAim, botThrow, killerNumbers, homography, apply, findTip } from './game.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -261,22 +262,42 @@ $('quit').onclick = () => { clearTimeout(botTimer); stopCam(); if (state.winner 
 $('menu').onclick = () => $('quit').click();
 $('again').onclick = () => { const c = game.cfg; endGame(); startGame({ ...c, players: [...c.players.slice(1), c.players[0]] }); };
 
-// ---------- Camera: automatic board detection + dart detection
+// ---------- Camera: automatic board detection, zoom onto the board, dart detection
 const video = $('video'), ov = $('overlay'), work = $('work'), wctx = work.getContext('2d', { willReadFrequently: true });
 const BOARD_PTS = [[0, 170], [170, 0], [0, -170], [-170, 0]];
-const PW = 400; // processing width in px: ~1.5 mm per pixel when the board fills the frame
-let loop = 0, H = null, Hinv = null, mask = null, ref = null, prev = null, still = 0, lastTip = null;
+const PW = 400, DW = 800; // processing width of the board crop (~1.3 mm per px) and of the full-frame board search
+let loop = 0, H = null, Hinv = null, box = null, zoomed = false, refined = 0, pause = 0, mask = null, ref = null, prev = null, still = 0, lastTip = null;
 
 function setBoard(p) { // p: 4 image points of the outer double ring at 20, 6, 3, 11 (from detectBoard), or null = search again
   H = p && homography(p, BOARD_PTS); Hinv = p && homography(BOARD_PTS, p);
-  mask = null; drawOverlay();
+  box = Hinv && boardBox(Hinv); mask = null;
+  if (!p) refined = 0;
+  showZoom(); drawOverlay();
+}
+
+// Digital zoom of the preview: video and overlay scale together so the board fills the view.
+function showZoom() {
+  const v = $('camView'), W = v.clientWidth, Hh = v.clientHeight;
+  if (!box) { v.style.transform = ''; return; }
+  const s = Math.min(1 / (box[2] - box[0]), 1 / (box[3] - box[1]));
+  v.style.transform = `translate(${W / 2 - s * W * (box[0] + box[2]) / 2}px, ${Hh / 2 - s * Hh * (box[1] + box[3]) / 2}px) scale(${s})`;
+}
+
+// Real camera zoom where the browser offers it (sharper than cropping); iPhone Safari mostly does not, then the crop does the job.
+async function camZoom(z) {
+  const t = video.srcObject?.getVideoTracks()[0], c = t?.getCapabilities?.().zoom;
+  if (!c) return false;
+  pause = Date.now() + 1500; // let the camera settle before searching again
+  await t.applyConstraints({ advanced: [{ zoom: Math.min(c.max, Math.max(c.min, z)) }] }).catch(() => {});
+  return true;
 }
 
 $('camBtn').onclick = async () => {
   if (loop) return stopCam();
   $('camBox').hidden = false;
   try {
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    // high resolution, so the digital zoom on the board still has enough pixels
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     await video.play();
   } catch (e) {
     $('camStatus').textContent = e.name === 'NotAllowedError'
@@ -286,6 +307,7 @@ $('camBtn').onclick = async () => {
   }
   navigator.wakeLock?.request('screen').catch(() => {});
   $('camBtn').textContent = 'Kamera aus';
+  zoomed = false;
   loop = setInterval(tick, 150);
   setBoard(null);
   renderGame();
@@ -295,19 +317,19 @@ function stopCam() {
   video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null;
   $('camBox').hidden = true; $('camBtn').textContent = 'Kamera an';
 }
-video.onloadedmetadata = () => drawOverlay();
-addEventListener('resize', () => loop && drawOverlay());
+video.onloadedmetadata = () => { showZoom(); drawOverlay(); };
+addEventListener('resize', () => { if (loop) { showZoom(); drawOverlay(); } });
 
 function drawOverlay() {
   const k = devicePixelRatio, w = ov.width = ov.clientWidth * k, h = ov.height = ov.clientHeight * k, c = ov.getContext('2d');
   if (Hinv) { // the detected board, so the player sees it was found correctly
     const P = (r, a) => { const [u, v] = apply(Hinv, r * Math.cos(a), r * Math.sin(a)); return [u * w, v * h]; };
-    c.strokeStyle = 'rgba(31,157,85,.9)'; c.lineWidth = 1.5 * k; c.beginPath();
+    c.strokeStyle = 'rgba(31,157,85,.9)'; c.lineWidth = k; c.beginPath();
     for (const r of [R.dOut, R.dIn, R.tOut, R.tIn, R.outer]) for (let i = 0; i <= 72; i++) c[i ? 'lineTo' : 'moveTo'](...P(r, i / 36 * Math.PI));
     for (let i = 0; i < 20; i++) { const a = (99 - i * 18) * Math.PI / 180; c.moveTo(...P(R.outer, a)); c.lineTo(...P(R.dOut, a)); }
     c.stroke();
   }
-  if (lastTip) { c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(lastTip[0] * w, lastTip[1] * h, 6 * k, 0, 7); c.fill(); }
+  if (lastTip) { c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(lastTip[0] * w, lastTip[1] * h, 3 * k, 0, 7); c.fill(); }
   const cur = game && game.cfg.players[state.cur];
   $('camStatus').textContent = !H ? 'Suche Dartscheibe … Die ganze Scheibe muss im Bild sein, die 20 oben.'
     : pending ? 'Zug beendet. Darts ziehen, dann auf „Darts gezogen“ tippen.'
@@ -315,19 +337,36 @@ function drawOverlay() {
     : 'Scheibe erkannt, Erkennung aktiv.';
 }
 
-$('redetect').onclick = () => setBoard(null);
+$('redetect').onclick = () => { zoomed = false; camZoom(1); setBoard(null); };
 $('pulled').onclick = () => { pending = false; ref = prev = null; lastTip = null; update(); };
 
 function tick() {
-  if (!video.videoWidth) return;
-  const w = PW, h = Math.round(PW * video.videoHeight / video.videoWidth);
+  if (!video.videoWidth || Date.now() < pause) return;
+  const vw = video.videoWidth, vh = video.videoHeight, [x0, y0, x1, y1] = box || [0, 0, 1, 1];
+  const w = H ? PW : DW, h = Math.round(w * (y1 - y0) * vh / ((x1 - x0) * vw));
   if (work.width !== w || work.height !== h) { work.width = w; work.height = h; }
-  wctx.drawImage(video, 0, 0, w, h);
+  wctx.drawImage(video, x0 * vw, y0 * vh, (x1 - x0) * vw, (y1 - y0) * vh, 0, 0, w, h); // only the board, at camera resolution
   const px = wctx.getImageData(0, 0, w, h).data;
-  if (!H) { const p = detectBoard(px, w, h); if (p) setBoard(p); return; }
+  const N = (x, y) => [x0 + x / w * (x1 - x0), y0 + y / h * (y1 - y0)]; // processing px -> normalised full frame
+  if (!H) {
+    const p = detectBoard(px, w, h);
+    if (!p) return;
+    if (!zoomed) { // first find: zoom the camera in if it can, then search again in the sharper image
+      zoomed = true;
+      const z = zoomFor(boardBox(homography(BOARD_PTS, p))), cur = video.srcObject?.getVideoTracks()[0]?.getSettings?.().zoom || 1;
+      if (z > 1.2) { camZoom(cur * z).then(ok => ok || setBoard(p)); return; }
+    }
+    setBoard(p);
+    return;
+  }
+  if (refined < 10) { // measure the board again in the sharp crop (the full-frame search is coarse when it is far away)
+    const p = detectBoard(px, w, h);
+    if (p) { refined = 10; setBoard(p.map(([x, y]) => N(x * w, y * h))); } else refined++; // after 10 misses keep the coarse fit
+    return;
+  }
   if (!mask) { // pixels on or just around the board (flights stick out past the double ring)
     const m = [];
-    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (Math.hypot(...apply(H, x / w, y / h)) < 260) m.push(y * w + x);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (Math.hypot(...apply(H, ...N(x, y))) < 260) m.push(y * w + x);
     mask = Int32Array.from(m); ref = prev = null;
   }
   if (!mask.length) return;
@@ -348,8 +387,8 @@ function tick() {
   if (pts.length < mask.length * 0.001) return; // nothing new
   ref = g;
   if (pts.length > mask.length * 0.08) return; // big change (person, light): new reference, no dart
-  const [tx, ty] = findTip(pts), [bx, by] = apply(H, tx / w, ty / h);
-  lastTip = [tx / w, ty / h];
+  lastTip = N(...findTip(pts));
+  const [bx, by] = apply(H, ...lastTip);
   throwDart({ ...scoreAt(bx, by), x: bx, y: by });
 }
 
