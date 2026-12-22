@@ -1,6 +1,6 @@
 // Run: node test.mjs
 import assert from 'node:assert/strict';
-import { scoreAt, replay, homography, apply, findTip, botThrow, aimPoint, botAim, label } from './game.js';
+import { SEGS, detectBoard, scoreAt, replay, homography, apply, findTip, botThrow, aimPoint, botAim, label } from './game.js';
 
 // Scoring
 assert.deepEqual(scoreAt(0, 0), { seg: 25, mult: 2 });
@@ -103,5 +103,32 @@ assert(Math.hypot(...findTip(pts.map(([x, y]) => [-y, -x]))) < 2); // rotated
 const avg = sigma => { let t = 0; for (let i = 0; i < 5000; i++) { const d = botThrow(aimPoint(20, 3), sigma); t += d.seg * d.mult; } return t / 5000 * 3; };
 assert(avg(9) > avg(45) + 20);
 assert.deepEqual(scoreAt(...botAim(cfg, replay(cfg, base))), { seg: 10, mult: 2 }); // 20 left -> aims D10
+
+// Automatic board detection on synthetic camera frames (tilted, rotated, with clutter)
+const BP = [[0, 170], [170, 0], [0, -170], [-170, 0]];
+function frame(w, h, toImg, clutter) {
+  const Hb = homography(BP.map(toImg).map(([x, y]) => [x / w, y / h]), BP), px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [bx, by] = apply(Hb, (x + 0.5) / w, (y + 0.5) / h), r = Math.hypot(bx, by), d = scoreAt(bx, by);
+    const odd = SEGS.indexOf(d.seg) % 2, col = r > 225 ? [128, 120, 110] : !d.seg ? [20, 20, 20]
+      : d.seg === 25 ? (d.mult === 2 ? [200, 30, 40] : [20, 140, 70]) : d.mult > 1 ? (odd ? [20, 140, 70] : [200, 30, 40]) : (odd ? [235, 225, 200] : [25, 25, 25]);
+    px.set([...(clutter && x < 25 && y < 60 ? [210, 20, 20] : col), 255], 4 * (y * w + x));
+  }
+  return px;
+}
+for (const [name, toImg, clutter] of [
+  ['frontal', ([x, y]) => [200 + x * 0.8, 150 - y * 0.8]],
+  ['schräg + 9° gedreht', ([x, y]) => { const a = 9 * Math.PI / 180, u = x * Math.cos(a) - y * Math.sin(a), v = x * Math.sin(a) + y * Math.cos(a); return [210 + u * 0.55 + v * 0.1, 140 - v * 0.75]; }, true],
+  ['leichte Perspektive', ([x, y]) => [200 + x * (0.6 + y / 2000), 150 - y * 0.7]],
+]) {
+  const w = 400, h = 300, px = frame(w, h, toImg, clutter), pts = detectBoard(px, w, h);
+  assert(pts, name + ': keine Scheibe gefunden');
+  const Hd = homography(pts, BP), Hinv = homography(BP, BP.map(toImg).map(([x, y]) => [x / w, y / h]));
+  for (const b of [[0, 103], [166, 0], [0, 0], [-60, -60], [0, -130], [100, 100]]) {
+    const err = Math.hypot(...apply(Hd, ...apply(Hinv, ...b)).map((v, k) => v - b[k]));
+    assert(err < 5, `${name}: ${b} um ${err.toFixed(1)} mm daneben`);
+  }
+}
+assert.equal(detectBoard(new Uint8ClampedArray(400 * 300 * 4).fill(120), 400, 300), null); // empty wall
 
 console.log('alle Tests ok');

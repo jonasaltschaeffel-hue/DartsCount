@@ -2,6 +2,8 @@
 
 Darts-Zähler als Web-App fürs iPhone. Die Handykamera erkennt geworfene Darts und zählt sie automatisch, alternativ gibt man die Würfe über ein Ziffernfeld ein.
 
+**Live:** https://jonasaltschaeffel-hue.github.io/DartsCount/ (in Safari öffnen, dann „Zum Home-Bildschirm“)
+
 ## Funktionen
 
 - **Spieler und Bots:** beliebig viele Spieler, dazu Computer-Gegner in vier Stärken (Anfänger bis Profi)
@@ -14,7 +16,7 @@ Darts-Zähler als Web-App fürs iPhone. Die Handykamera erkennt geworfene Darts 
   - Bob's 27
   - Halve It
   - Killer (ab 2 Spielern)
-- **Kamera-Erkennung:** Kalibrierung mit 4 Punkten am Doppelring, danach wird jeder neue Dart erkannt
+- **Kamera-Erkennung:** findet die Scheibe automatisch (ohne Kalibrieren) und erkennt jeden neuen Dart
 - **Zählen:** Bust-Regeln, Durchschnitt pro 3 Darts, Rückgängig, Revanche mit wechselndem Anwurf
 - **Speichern:** Spieler, laufendes Spiel und Verlauf bleiben im Browser gespeichert (localStorage)
 
@@ -30,24 +32,26 @@ Die App ist eine statische Seite ohne Build-Schritt. Für die Kamera braucht sie
 
 1. Handy fest montieren (Stativ), etwa 30–45° seitlich oder schräg von unten auf die Scheibe. Von genau vorne verdeckt der Flight die Spitze.
 2. Für gleichmäßiges Licht sorgen, harte Schatten stören die Erkennung.
-3. „Kamera an“ → „Kalibrieren“ → nacheinander den äußeren Rand des Doppelrings bei 20, 6, 3 und 11 antippen.
-4. Die gelben Punkte lassen sich verschieben, bis das grüne Netz genau auf der Scheibe liegt.
+3. „Kamera an“ tippen. Die App sucht die Scheibe selbst; die ganze Scheibe muss im Bild sein, die 20 oben.
+4. Sobald das grüne Netz auf der Scheibe liegt, ist sie erkannt. Passt es nicht (oder wurde das Handy bewegt): „Scheibe neu suchen“.
 5. Nach jeder Aufnahme die Darts ziehen und „Darts gezogen“ tippen.
 
 Falsch erkannte Darts mit „Rückgängig“ entfernen und über das Ziffernfeld eintragen.
 
 ## So funktioniert die Erkennung
 
-Die App vergleicht jedes ruhige Kamerabild mit dem Bild vor dem Wurf. Die geänderten Pixel bilden den Dart; die Spitze ist das schmale Ende (der Flight ist breit). Eine Homographie aus den 4 Kalibrierpunkten rechnet die Bildposition in Millimeter auf der Scheibe um, daraus ergibt sich das Feld.
+Zuerst sucht die App die roten und grünen Ringe. An den äußeren Rand des Doppelrings passt sie eine Ellipse an; das Rot-Grün-Muster der Segmente (die 20 hat ein rotes Doppel) ergibt die Drehung. Daraus entsteht die Umrechnung vom Kamerabild auf die Scheibe.
 
-Mit nur einer Kamera ist das ungenauer als Systeme mit mehreren Kameras: Rechne mit gelegentlichen Korrekturen.
+Danach vergleicht die App jedes ruhige Kamerabild mit dem Bild vor dem Wurf. Die geänderten Pixel bilden den Dart; die Spitze ist das schmale Ende (der Flight ist breit). Die Bildposition der Spitze wird in Millimeter auf der Scheibe umgerechnet, daraus ergibt sich das Feld.
+
+Die Ellipse berücksichtigt keine Perspektive: Bei sehr schrägem Blick kann die Erkennung ein paar Millimeter danebenliegen. Mit nur einer Kamera ist das ungenauer als Systeme mit mehreren Kameras: Rechne mit gelegentlichen Korrekturen.
 
 ## Dateien
 
 | Datei | Inhalt |
 | --- | --- |
-| `index.html` | Oberfläche, Kamera, Kalibrierung |
-| `game.js` | Spielregeln, Bots, Geometrie (ohne DOM) |
+| `index.html` | Oberfläche, Kamera |
+| `game.js` | Spielregeln, Bots, Scheibenerkennung, Geometrie (ohne DOM) |
 | `test.mjs` | Selbsttest der Logik: `node test.mjs` |
 
 ## Lokal starten
