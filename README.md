@@ -33,7 +33,15 @@ Die App ist eine statische Seite ohne Build-Schritt. Für die Kamera braucht sie
 1. Handy fest montieren (Stativ), etwa 30–45° seitlich oder schräg von unten auf die Scheibe. Von genau vorne verdeckt der Flight die Spitze.
 2. Für gleichmäßiges Licht sorgen, harte Schatten stören die Erkennung.
 3. „Kamera an“ tippen. Die App sucht die Scheibe selbst; die ganze Scheibe muss im Bild sein, die 20 oben.
-4. Sobald das grüne Netz auf der Scheibe liegt, ist sie erkannt. Passt es nicht (oder wurde das Handy bewegt): „Scheibe neu suchen“.
+4. Sobald das grüne Netz auf der Scheibe liegt und die gelbe „20“ über der echten 20 steht, ist sie erkannt. Passt es nicht (oder wurde das Handy bewegt): „Scheibe neu suchen“.
+
+Findet die App die Scheibe nicht, färbt sie im Kamerabild alles ein, was sie als Rot oder Grün erkennt, und schreibt darunter, woran es hängt:
+
+| Hinweis | Was hilft |
+| --- | --- |
+| Kaum Rot/Grün im Bild | mehr Licht, näher heran; die Ringe müssen eingefärbt erscheinen |
+| Rot/Grün gesehen, aber keine Ringe erkannt | ganze Scheibe ins Bild, Handy ruhig halten, nichts Rotes/Grünes direkt neben der Scheibe |
+| Ringe gefunden, aber das Muster passt nicht | die 20 muss oben sein; Handy nicht quer gedreht im Bild |
 5. Nach jeder Aufnahme die Darts ziehen und „Darts gezogen“ tippen.
 
 ### Entfernung
@@ -53,11 +61,11 @@ Falsch erkannte Darts mit „Rückgängig“ entfernen und über das Ziffernfeld
 
 ## So funktioniert die Erkennung
 
-Zuerst sucht die App die roten und grünen Ringe. An den äußeren Rand des Doppelrings passt sie eine Ellipse an; das Rot-Grün-Muster der Segmente (die 20 hat ein rotes Doppel) ergibt die Drehung. Daraus entsteht die Umrechnung vom Kamerabild auf die Scheibe.
+Zuerst sucht die App die roten und grünen Ringe (nach Farbton, daher auch bei schwachem oder farbigem Licht). An den äußeren Rand des Doppelrings passt sie robust eine Ellipse an (RANSAC: Rahmen, Holz oder Bildrauschen werden ignoriert). Das rote Bull in der Mitte liefert die Perspektive, das Rot-Grün-Muster der Segmente (die 20 hat ein rotes Doppel) die Drehung. Daraus entsteht die Umrechnung vom Kamerabild auf die Scheibe.
 
 Danach vergleicht die App jedes ruhige Kamerabild mit dem Bild vor dem Wurf. Die geänderten Pixel bilden den Dart; die Spitze ist das schmale Ende (der Flight ist breit). Die Bildposition der Spitze wird in Millimeter auf der Scheibe umgerechnet, daraus ergibt sich das Feld.
 
-Die Ellipse berücksichtigt keine Perspektive: Bei sehr schrägem Blick kann die Erkennung ein paar Millimeter danebenliegen. Mit nur einer Kamera ist das ungenauer als Systeme mit mehreren Kameras: Rechne mit gelegentlichen Korrekturen.
+Mit nur einer Kamera ist das ungenauer als Systeme mit mehreren Kameras: Rechne mit gelegentlichen Korrekturen.
 
 ## Dateien
 

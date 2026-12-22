@@ -270,14 +270,20 @@ export function zoomFor([x0, y0, x1, y1]) {
 
 // ---------- Automatic board detection (no manual calibration)
 // Pixel class: 1 = red, 2 = green (the double/triple rings and the bull), 0 = anything else.
-export function colorClass(px, n) {
-  const c = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const r = px[4 * i], g = px[4 * i + 1], b = px[4 * i + 2];
-    if (r - Math.max(g, b) > 50) c[i] = 1;
-    else if (g - r > 40 && g >= b) c[i] = 2;
+// Hue/saturation based, so it works in dim or tinted light; a light blur first evens out camera noise.
+export function colorClass(px, w, h) {
+  const c = new Uint8Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, v = k => 2 * px[4 * i + k] + px[4 * i - 4 + k] + px[4 * i + 4 + k] + px[4 * (i - w) + k] + px[4 * (i + w) + k]; // = 6x mean
+    const r = v(0), g = v(1), b = v(2), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    if (mx < 6 * 20 || d < 6 * 22 || d < 0.35 * mx) continue; // too dark or too grey (black/white segments, wall, noise)
+    const hue = mx === r ? ((g - b) / d + 6) % 6 * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60;
+    if (hue < 12 || hue > 335) c[i] = 1; // red; wood and skin (hue 20-30) stay out
+    else if (hue > 75 && hue < 185) c[i] = 2; // green, also bluish under cold light
   }
-  return c;
+  const out = new Uint8Array(w * h); // keep only pixels with a same-colour neighbour: rings are connected, noise is not
+  for (let i = w; i < w * h - w; i++) if (c[i] && (c[i - 1] === c[i] || c[i + 1] === c[i] || c[i - w] === c[i] || c[i + w] === c[i])) out[i] = c[i];
+  return out;
 }
 
 // Least-squares conic x² + Bxy + Cy² + Dx + Ey + F = 0 -> ellipse a·dx² + 2b·dx·dy + c·dy² = 1 around (x0, y0).
@@ -296,16 +302,18 @@ function fitEllipse(pts) {
 
 // Finds the board in an RGBA frame by its red/green rings. Returns the image points (normalised 0..1) of the
 // outer double ring at 20, 6, 3 and 11 — the same 4 points `homography` expects — or null if no board is seen.
-// shortcut: ellipse fit = affine model, ignores perspective (a few mm off at steep angles); assumes 20 is roughly at the top.
-export function detectBoard(px, w, h) {
-  const cls = colorClass(px, w * h), xs = [], ys = [];
+// diag (optional) receives the colour mask and why the search failed, for the on-screen hint.
+// shortcut: assumes 20 is roughly at the top (±18°); perspective is only corrected when the red bull is visible.
+export function detectBoard(px, w, h, diag = {}) {
+  const cls = diag.cls = colorClass(px, w, h), xs = [], ys = [], fail = (reason, n) => { Object.assign(diag, { reason, n }); return null; };
   for (let i = 0; i < cls.length; i++) if (cls[i]) { xs.push(i % w); ys.push((i / w) | 0); }
-  if (xs.length < w * h * 0.001) return null; // a far-away board covers only ~0.3% of the frame with red/green
+  if (xs.length < w * h * 0.001) return fail("farbe", xs.length / (w * h)); // a far-away board covers only ~0.3% of the frame with red/green
   const med = a => a.sort((p, q) => p - q)[a.length >> 1];
-  let cx = med(xs), cy = med(ys), e = null;
-  for (let pass = 0; pass < 3; pass++) { // later passes cast the rays from the fitted centre
-    const last = pass === 2;
-    const edge = [];
+  let cx = med(xs), cy = med(ys), e = null, good = [], seed = 7;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647; // fixed seed: same frame, same result
+  const qOf = (f, x, y) => { const u = x - f.x0, v = y - f.y0; return Math.sqrt(f.a * u * u + 2 * f.b * u * v + f.c * v * v); };
+  for (let pass = 0; pass < 2; pass++) { // second pass casts the rays from the fitted centre
+    const cand = []; // [ray, x, y]: outer edge of a narrow coloured run with a run inside it at the triple ring's radius
     for (let k = 0; k < 120; k++) {
       const a = k / 60 * Math.PI, dx = Math.cos(a), dy = Math.sin(a), runs = [];
       for (let r = 0; ; r++) {
@@ -315,28 +323,54 @@ export function detectBoard(px, w, h) {
         const last = runs[runs.length - 1];
         if (last && r - last[1] <= 2) last[1] = r; else runs.push([r, r]);
       }
-      // double ring = outermost coloured run that has a run inside it at the triple ring's radius (107/170)
-      for (let j = runs.length - 1; j > 0; j--) {
-        const d = runs[j][1];
-        if (runs.slice(0, j).some(([, t]) => Math.abs(t / d - R.tOut / R.dOut) < 0.07)) { edge.push([cx + dx * d, cy + dy * d]); break; }
+      for (let j = 1; j < runs.length; j++) {
+        const [d0, d] = runs[j]; // the double ring is 8 mm of 170 mm; wide bands are a frame, wall or cabinet
+        if (d - d0 <= 0.12 * d + 2 && runs.slice(0, j).some(([, t]) => Math.abs(t / d - R.tOut / R.dOut) < 0.1)) cand.push([k, cx + dx * d, cy + dy * d]);
       }
     }
-    if (edge.length < (last ? 40 : 12)) return null;
-    e = fitEllipse(edge);
-    if (!e) return null;
-    const q = ([x, y]) => { const u = x - e.x0, v = y - e.y0; return Math.sqrt(e.a * u * u + 2 * e.b * u * v + e.c * v * v); };
-    const good = edge.filter(p => Math.abs(q(p) - 1) < 0.06); // drop rays that hit something else
-    if (good.length < (last ? 30 : 10)) return null;
-    e = fitEllipse(good);
-    if (!e) return null;
+    if (cand.length < 12) return fail("ringe", cand.length);
+    // RANSAC: the double ring is the ellipse most rays agree on; frames, wood or noise do not line up on one
+    const inliers = f => {
+      const byRay = new Map();
+      for (const [k, x, y] of cand) { const err = Math.abs(qOf(f, x, y) - 1); if (err < 0.04 && !(byRay.get(k)?.[0] <= err)) byRay.set(k, [err, x, y]); }
+      return [...byRay.values()].map(([, x, y]) => [x, y]);
+    };
+    let bestIn = [];
+    for (let it = 0; it < 300; it++) {
+      const f = fitEllipse(Array.from({ length: 5 }, () => cand[Math.floor(rnd() * cand.length)].slice(1)));
+      if (!f) continue;
+      const inl = inliers(f);
+      if (inl.length > bestIn.length) bestIn = inl;
+    }
+    if (bestIn.length < 30) return fail("ringe", bestIn.length);
+    e = fitEllipse(bestIn);
+    if (!e) return fail("ringe", 0);
+    good = inliers(e);
+    e = fitEllipse(good) || e;
     cx = e.x0; cy = e.y0;
   }
+  // Perspective: the bull (red centre) marks the true board centre. Its polar line w.r.t. the ring ellipse is the
+  // image of the line at infinity; sending that line back to infinity (rect) leaves an affine view, which the
+  // ellipse -> circle mapping below handles exactly. Without a visible bull this stays affine.
+  let p = 0, q = 0, sx = 0, sy = 0, nb = 0, bx = 0, by = 0;
+  const rb = 0.2 / Math.sqrt(Math.sqrt(e.a * e.c - e.b * e.b)); // 20% of the ring radius: only the bull is red there
+  for (let y = Math.ceil(e.y0 - rb); y <= e.y0 + rb; y++) for (let x = Math.ceil(e.x0 - rb); x <= e.x0 + rb; x++)
+    if (x >= 0 && y >= 0 && x < w && y < h && (x - e.x0) ** 2 + (y - e.y0) ** 2 < rb * rb && cls[y * w + x] === 1) { sx += x; sy += y; nb++; }
+  if (nb >= 3) {
+    bx = sx / nb; by = sy / nb;
+    const D = -(e.a * e.x0 + e.b * e.y0), E = -(e.b * e.x0 + e.c * e.y0), F = e.a * e.x0 ** 2 + 2 * e.b * e.x0 * e.y0 + e.c * e.y0 ** 2 - 1;
+    const l0 = e.a * bx + e.b * by + D, l1 = e.b * bx + e.c * by + E, lb = l0 * bx + l1 * by + D * bx + E * by + F; // polar line, value at the bull
+    p = l0 / lb; q = l1 / lb; // rect keeps the bull fixed and undistorted there, so "20 at the top" still holds
+    const er = fitEllipse(good.map(([x, y]) => { const k = p * (x - bx) + q * (y - by) + 1; return [(x - bx) / k, (y - by) / k]; }));
+    if (er) e = er; else p = q = bx = by = 0;
+  }
+  const unrect = (u, v) => { const k = 1 - p * u - q * v; return [u / k + bx, v / k + by]; };
   // S = sqrt([[a,b],[b,c]]) maps the ellipse to the unit circle; board(u) = 170·Rot(phi)·Flip·S·(p - c)
   const s = Math.sqrt(e.a * e.c - e.b * e.b), t = Math.sqrt(e.a + e.c + 2 * s);
   const S = [(e.a + s) / t, e.b / t, (e.c + s) / t], dS = S[0] * S[2] - S[1] * S[1];
   const toImg = (bx, by, phi) => { // inverse map: board mm -> image px
     const c = Math.cos(-phi), sn = Math.sin(-phi), ux = (c * bx - sn * by) / R.dOut, uy = -(sn * bx + c * by) / R.dOut;
-    return [e.x0 + (S[2] * ux - S[1] * uy) / dS, e.y0 + (-S[1] * ux + S[0] * uy) / dS];
+    return unrect(e.x0 + (S[2] * ux - S[1] * uy) / dS, e.y0 + (-S[1] * ux + S[0] * uy) / dS);
   };
   // rotation: match the red/green pattern of the doubles and triples (20 is red); one period = 36°
   const scores = [];
@@ -344,13 +378,21 @@ export function detectBoard(px, w, h) {
     let score = 0;
     for (let i = 0; i < 20; i++) for (const r of [166, 103]) for (const o of [-7, 0, 7]) {
       const a = (90 - i * 18 + o) * Math.PI / 180, [x, y] = toImg(r * Math.cos(a), r * Math.sin(a), deg * Math.PI / 180).map(Math.round);
-      if (x >= 0 && y >= 0 && x < w && y < h && cls[y * w + x] === (i % 2 ? 2 : 1)) score++;
+      const want = i % 2 ? 2 : 1; // tolerate 1 px (perspective, blur): look at the pixel and its 4 neighbours
+      if (x > 0 && y > 0 && x < w - 1 && y < h - 1 && [0, 1, -1, w, -w].some(o => cls[y * w + x + o] === want)) score++;
     }
     scores.push([score, deg]);
   }
   const best = Math.max(...scores.map(s => s[0])), ties = scores.filter(s => s[0] === best).map(s => s[1]);
-  if (best < 120 * 0.6) return null; // too few matching ring samples: not a dartboard
+  if (best < 120 * 0.6) return fail("muster", best / 120); // too few matching ring samples: not a dartboard
   const phi = ties.reduce((a, b) => a + b, 0) / ties.length * Math.PI / 180; // centre of the best plateau
+  // cross-check: the single areas between the rings must not be red/green, else the scale is wrong
+  let plain = 0;
+  for (let i = 0; i < 40; i++) for (const r of [60, 135]) {
+    const a = (i * 9 + 4.5) * Math.PI / 180, [x, y] = toImg(r * Math.cos(a), r * Math.sin(a), phi).map(Math.round);
+    if (x >= 0 && y >= 0 && x < w && y < h && !cls[y * w + x]) plain++;
+  }
+  if (plain < 80 * 0.8) return fail("muster", plain / 80);
   return [[0, R.dOut], [R.dOut, 0], [0, -R.dOut], [-R.dOut, 0]].map(([bx, by]) => { const [x, y] = toImg(bx, by, phi); return [x / w, y / h]; });
 }
 

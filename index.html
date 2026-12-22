@@ -266,7 +266,13 @@ $('again').onclick = () => { const c = game.cfg; endGame(); startGame({ ...c, pl
 const video = $('video'), ov = $('overlay'), work = $('work'), wctx = work.getContext('2d', { willReadFrequently: true });
 const BOARD_PTS = [[0, 170], [170, 0], [0, -170], [-170, 0]];
 const PW = 400, DW = 800; // processing width of the board crop (~1.3 mm per px) and of the full-frame board search
-let loop = 0, H = null, Hinv = null, box = null, zoomed = false, refined = 0, pause = 0, mask = null, ref = null, prev = null, still = 0, lastTip = null;
+let loop = 0, H = null, Hinv = null, box = null, zoomed = false, refined = 0, pause = 0, mask = null, ref = null, prev = null, still = 0, lastTip = null, diag = null;
+const maskCv = document.createElement("canvas");
+const WHY = { // why the board search failed, as a hint for the player
+  farbe: "Kaum Rot/Grün im Bild: mehr Licht oder näher heran.",
+  ringe: "Rot/Grün gesehen, aber keine Ringe erkannt: ganze Scheibe ins Bild, Handy ruhig halten.",
+  muster: "Ringe gefunden, aber das Muster passt nicht: steht die 20 oben?",
+};
 
 function setBoard(p) { // p: 4 image points of the outer double ring at 20, 6, 3, 11 (from detectBoard), or null = search again
   H = p && homography(p, BOARD_PTS); Hinv = p && homography(BOARD_PTS, p);
@@ -328,10 +334,19 @@ function drawOverlay() {
     for (const r of [R.dOut, R.dIn, R.tOut, R.tIn, R.outer]) for (let i = 0; i <= 72; i++) c[i ? 'lineTo' : 'moveTo'](...P(r, i / 36 * Math.PI));
     for (let i = 0; i < 20; i++) { const a = (99 - i * 18) * Math.PI / 180; c.moveTo(...P(R.outer, a)); c.lineTo(...P(R.dOut, a)); }
     c.stroke();
+    // label where the app thinks the 20 is: an upside-down board has the same colour pattern, so the player checks this
+    c.font = `700 ${14 * k}px "Barlow Condensed",sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
+    c.lineWidth = 3 * k; c.strokeStyle = "#000"; c.strokeText("20", ...P(195, Math.PI / 2)); c.fillStyle = "#f2b631"; c.fillText("20", ...P(195, Math.PI / 2));
+  }
+  if (!H && diag?.cls) { // while searching: show what counts as red/green, so the player sees what the app sees
+    maskCv.width = work.width; maskCv.height = work.height;
+    const mc = maskCv.getContext("2d"), im = mc.createImageData(maskCv.width, maskCv.height);
+    diag.cls.forEach((v, i) => v && im.data.set(v === 1 ? [255, 70, 70, 210] : [70, 255, 130, 210], 4 * i));
+    mc.putImageData(im, 0, 0); c.drawImage(maskCv, 0, 0, w, h);
   }
   if (lastTip) { c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(lastTip[0] * w, lastTip[1] * h, 3 * k, 0, 7); c.fill(); }
   const cur = game && game.cfg.players[state.cur];
-  $('camStatus').textContent = !H ? 'Suche Dartscheibe … Die ganze Scheibe muss im Bild sein, die 20 oben.'
+  $('camStatus').textContent = !H ? 'Suche Dartscheibe … ' + (WHY[diag?.reason] || 'Die ganze Scheibe muss im Bild sein, die 20 oben.')
     : pending ? 'Zug beendet. Darts ziehen, dann auf „Darts gezogen“ tippen.'
     : cur?.bot ? 'Bot ist dran, Erkennung pausiert.'
     : 'Scheibe erkannt, Erkennung aktiv.';
@@ -349,8 +364,9 @@ function tick() {
   const px = wctx.getImageData(0, 0, w, h).data;
   const N = (x, y) => [x0 + x / w * (x1 - x0), y0 + y / h * (y1 - y0)]; // processing px -> normalised full frame
   if (!H) {
-    const p = detectBoard(px, w, h);
-    if (!p) return;
+    diag = {};
+    const p = detectBoard(px, w, h, diag);
+    if (!p) return drawOverlay();
     if (!zoomed) { // first find: zoom the camera in if it can, then search again in the sharper image
       zoomed = true;
       const z = zoomFor(boardBox(homography(BOARD_PTS, p))), cur = video.srcObject?.getVideoTracks()[0]?.getSettings?.().zoom || 1;

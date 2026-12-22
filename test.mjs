@@ -143,4 +143,36 @@ for (const [cx, zoom] of [[400, 3.1], [650, 1.14]]) {
   assert(Math.abs(zoomFor(box) - zoom) < 0.15, `Zoom ${zoomFor(box).toFixed(2)} statt ${zoom}`); // off-centre board: less zoom so it stays in view
 }
 
+// Realistic frames: dim/tinted light, sensor noise, wooden cabinet, perspective, all combined
+let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function realFrame({ light = 1, cast = [1, 1, 1], noise = 0, wood = false, s = 0.6, tilt = 1, persp = 0, rot = 0 }) {
+  const w = 800, h = 450, a = rot * Math.PI / 180;
+  const toImg = ([x, y]) => { const u = x * Math.cos(a) - y * Math.sin(a), v = x * Math.sin(a) + y * Math.cos(a), k = 1 + persp * u / 170; return [400 + u * s * tilt * k, 225 - v * s * k]; };
+  const Hb = homography(BP.map(toImg).map(([x, y]) => [x / w, y / h]), BP), px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let acc = [0, 0, 0];
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const [bx, by] = apply(Hb, (x + (i + .5) / 2) / w, (y + (j + .5) / 2) / h), r = Math.hypot(bx, by), d = scoreAt(bx, by), odd = SEGS.indexOf(d.seg) % 2;
+      const col = r > 300 ? [190, 185, 175] : r > 225 ? (wood ? [150, 100, 60] : [30, 30, 30]) : !d.seg ? [25, 25, 25]
+        : d.seg === 25 ? (d.mult === 2 ? [190, 35, 40] : [25, 120, 65]) : d.mult > 1 ? (odd ? [25, 120, 65] : [190, 35, 40]) : (odd ? [225, 210, 175] : [30, 30, 30]);
+      acc = acc.map((v, k) => v + col[k] / 4);
+    }
+    px.set([...acc.map((v, k) => v * light * cast[k] + (rnd() - .5) * 2 * noise), 255], 4 * (y * w + x));
+  }
+  return { px, toImg, w, h };
+}
+for (const [name, o] of Object.entries({
+  "sehr dunkel": { light: 0.3 }, "warmes Licht": { cast: [1.15, 0.95, 0.7] }, Rauschen: { noise: 25 }, Holzrahmen: { wood: true },
+  Perspektive: { persp: 0.15, tilt: 0.7 }, "alles zusammen": { light: 0.5, cast: [1.1, 0.95, 0.8], noise: 15, wood: true, tilt: 0.7, persp: 0.1, rot: 5, s: 0.4 },
+})) {
+  const { px, toImg, w, h } = realFrame(o), t0 = performance.now(), pts = detectBoard(px, w, h), ms = performance.now() - t0;
+  assert(pts, name + ": keine Scheibe gefunden");
+  const Hd = homography(pts, BP), Hi = homography(BP, BP.map(toImg).map(([x, y]) => [x / w, y / h]));
+  const err = Math.max(...[[0, 103], [166, 0], [0, 0], [-100, -100]].map(b => Math.hypot(...apply(Hd, ...apply(Hi, ...b)).map((v, k) => v - b[k]))));
+  assert(err < 4, `${name}: ${err.toFixed(1)} mm daneben`);
+  assert(ms < 150, `${name}: Suche dauert ${ms.toFixed(0)} ms`);
+}
+const noiseImg = new Uint8ClampedArray(800 * 450 * 4).map(() => rnd() * 255); // colourful noise must not look like a board
+assert.equal(detectBoard(noiseImg, 800, 450), null);
+
 console.log('alle Tests ok');
