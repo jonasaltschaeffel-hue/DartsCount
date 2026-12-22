@@ -175,4 +175,15 @@ for (const [name, o] of Object.entries({
 const noiseImg = new Uint8ClampedArray(800 * 450 * 4).map(() => rnd() * 255); // colourful noise must not look like a board
 assert.equal(detectBoard(noiseImg, 800, 450), null);
 
+// 3D: real dart shape (thin steel point, barrel, shaft, wide flight) in perspective: the POINT must be scored
+{
+  const { camera, render, gray, dart, tipOf } = await import("./dart3d.mjs");
+  for (const C of [[0, -250, 2000], [850, -150, 1850]]) { // in front, and from the side
+    const cam = camera(C), base = gray(render(cam, []));
+    for (const t of [dart(0, 103, 0.05, 0.25), dart(166, 0, -0.1, 0.15)]) {
+      const [x, y] = tipOf(cam, gray(render(cam, [t])), base), err = Math.hypot(x - t.tip[0], y - t.tip[1]);
+      assert(err < 4, `Spitze ${err.toFixed(1)} mm daneben (Kamera ${C})`);
+    }
+  }
+}
 console.log('alle Tests ok');

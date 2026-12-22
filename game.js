@@ -401,17 +401,43 @@ export function apply(H, x, y) {
   return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];
 }
 
-// Dart tip = thin end of the changed-pixel blob along its main axis (the flight is the wide end).
-export function findTip(pts) {
+// Dart tip from the changed-pixel blob. Long blob (dart seen from the side): thin end along the main axis, the
+// flight being the wide end. Short blob (seen from the front, flight covers most): the pixel sticking out farthest.
+// With the grey frames (g = now, ref = before) it then follows that direction past the blob: the steel point is only
+// 1-2 px wide and fails the blob threshold, so the blob alone ends at the barrel, up to 2 cm from where the point sits.
+export function findTip(pts, g, ref, w, h) {
   const n = pts.length;
   let mx = 0, my = 0, cxx = 0, cyy = 0, cxy = 0;
   for (const [x, y] of pts) { mx += x; my += y; }
   mx /= n; my /= n;
   for (const [x, y] of pts) { cxx += (x - mx) ** 2; cyy += (y - my) ** 2; cxy += (x - mx) * (y - my); }
-  const a = Math.atan2(2 * cxy, cxx - cyy) / 2, vx = Math.cos(a), vy = Math.sin(a);
-  const t = pts.map(([x, y]) => (x - mx) * vx + (y - my) * vy).sort((p, q) => p - q);
-  const lo = t[0], hi = t[n - 1], band = (hi - lo) * 0.3;
-  const nLo = t.filter(v => v < lo + band).length, nHi = t.filter(v => v > hi - band).length;
-  const tip = nLo < nHi ? t[Math.floor(n * 0.01)] : t[Math.ceil(n * 0.99) - 1];
-  return [mx + tip * vx, my + tip * vy];
+  const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - det)), l2 = tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - det));
+  let x, y, vx, vy;
+  if (l1 > 6 * l2) {
+    const a = Math.atan2(2 * cxy, cxx - cyy) / 2;
+    vx = Math.cos(a); vy = Math.sin(a);
+    const t = pts.map(([x, y]) => (x - mx) * vx + (y - my) * vy).sort((p, q) => p - q);
+    const lo = t[0], hi = t[n - 1], band = (hi - lo) * 0.3;
+    const nLo = t.filter(v => v < lo + band).length, nHi = t.filter(v => v > hi - band).length;
+    if (nLo < nHi) { vx = -vx; vy = -vy; }
+    const tip = nLo < nHi ? -t[Math.floor(n * 0.01)] : t[Math.ceil(n * 0.99) - 1];
+    x = mx + tip * vx; y = my + tip * vy;
+  } else {
+    const far = pts.reduce((b, p) => Math.hypot(p[0] - mx, p[1] - my) > Math.hypot(b[0] - mx, b[1] - my) ? p : b), d = Math.hypot(far[0] - mx, far[1] - my);
+    if (d < 1.8 * Math.sqrt(tr / n)) return [mx, my]; // nothing sticks out: seen end-on, the flight hides the point
+    [x, y] = far; vx = (x - mx) / d; vy = (y - my) / d;
+  }
+  if (!g) return [x, y];
+  const diffs = [];
+  for (let i = 0; i < g.length; i += 97) diffs.push(Math.abs(g[i] - ref[i]));
+  const thr = Math.max(10, 4 * diffs.sort((p, q) => p - q)[diffs.length >> 1]); // above the camera's noise
+  let last = 0;
+  for (let k = 1, miss = 0; k < 80 && miss < 4; k++) { // weak change within 1 px of the axis line = still the point
+    const hit = [-1, 0, 1].some(o => {
+      const px = Math.round(x + k * vx - o * vy), py = Math.round(y + k * vy + o * vx);
+      return px >= 0 && py >= 0 && px < w && py < h && Math.abs(g[py * w + px] - ref[py * w + px]) > thr;
+    });
+    if (hit) { last = k; miss = 0; } else miss++;
+  }
+  return [x + last * vx, y + last * vy];
 }

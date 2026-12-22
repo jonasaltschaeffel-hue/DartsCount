@@ -17,6 +17,7 @@ Darts-Zähler als Web-App fürs iPhone. Die Handykamera erkennt geworfene Darts 
   - Halve It
   - Killer (ab 2 Spielern)
 - **Kamera-Erkennung:** findet die Scheibe automatisch (ohne Kalibrieren), zoomt auf sie und erkennt jeden neuen Dart
+- **Caller:** sagt jeden geworfenen Dart an („Triple 20“, „Doppel 16“, „Bullseye“), auch die der Bots; mit 🔊/🔇 oben im Spiel an- und ausschalten
 - **Zählen:** Bust-Regeln, Durchschnitt pro 3 Darts, Rückgängig, Revanche mit wechselndem Anwurf
 - **Speichern:** Spieler, laufendes Spiel und Verlauf bleiben im Browser gespeichert (localStorage)
 
@@ -63,7 +64,7 @@ Falsch erkannte Darts mit „Rückgängig“ entfernen und über das Ziffernfeld
 
 Zuerst sucht die App die roten und grünen Ringe (nach Farbton, daher auch bei schwachem oder farbigem Licht). An den äußeren Rand des Doppelrings passt sie robust eine Ellipse an (RANSAC: Rahmen, Holz oder Bildrauschen werden ignoriert). Das rote Bull in der Mitte liefert die Perspektive, das Rot-Grün-Muster der Segmente (die 20 hat ein rotes Doppel) die Drehung. Daraus entsteht die Umrechnung vom Kamerabild auf die Scheibe.
 
-Danach vergleicht die App jedes ruhige Kamerabild mit dem Bild vor dem Wurf. Die geänderten Pixel bilden den Dart; die Spitze ist das schmale Ende (der Flight ist breit). Die Bildposition der Spitze wird in Millimeter auf der Scheibe umgerechnet, daraus ergibt sich das Feld.
+Danach vergleicht die App jedes ruhige Kamerabild mit dem Bild vor dem Wurf. Die geänderten Pixel bilden den Dart; die Spitze ist das schmale Ende (der Flight ist breit). Weil die Stahlspitze im Bild nur 1–2 Pixel dünn ist, folgt die App der Dartachse über den Barrel hinaus mit feinerer Schwelle bis zur echten Spitze; gewertet wird, wo die Spitze in der Scheibe steckt (geprüft mit einer 3D-Simulation, auf ±3 mm). Die Bildposition der Spitze wird in Millimeter auf der Scheibe umgerechnet, daraus ergibt sich das Feld.
 
 Mit nur einer Kamera ist das ungenauer als Systeme mit mehreren Kameras: Rechne mit gelegentlichen Korrekturen.
 
@@ -74,6 +75,7 @@ Mit nur einer Kamera ist das ungenauer als Systeme mit mehreren Kameras: Rechne 
 | `index.html` | Oberfläche, Kamera |
 | `game.js` | Spielregeln, Bots, Scheibenerkennung, Geometrie (ohne DOM) |
 | `test.mjs` | Selbsttest der Logik: `node test.mjs` |
+| `dart3d.mjs` | 3D-Simulation eines Darts in der Scheibe für den Test; `node dart3d.mjs run` misst die Spitzen-Genauigkeit aus 4 Blickwinkeln |
 
 ## Lokal starten
 

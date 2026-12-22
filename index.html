@@ -78,7 +78,7 @@ input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)
 </section>
 
 <section id="game" hidden>
-  <div class="row"><button id="quit">‹ Menü</button><b id="title" class="grow"></b><button id="camBtn">Kamera an</button></div>
+  <div class="row"><button id="quit">‹ Menü</button><b id="title" class="grow"></b><button id="callerBtn" aria-label="Caller an/aus">🔊</button><button id="camBtn">Kamera an</button></div>
   <div id="win" class="card win" hidden><div id="winName"></div>
     <div class="row" style="justify-content:center"><button id="again">Revanche</button><button id="menu">Zum Menü</button></div></div>
   <div id="board"></div>
@@ -174,6 +174,7 @@ $('addForm').onsubmit = e => {
   $('rules').textContent = MODES[m].rules;
 })();
 $('start').onclick = () => {
+  if (caller) say("Game on"); // also unlocks speech on iOS (needs a tap)
   const sel = get('players', []).filter(p => p.sel).map(({ name, bot }) => ({ name, bot }));
   const mode = $('mode').value, min = MODES[mode].minPlayers || 1;
   $('msg').textContent = sel.length >= min ? '' : `Bitte mindestens ${min} Spieler auswählen.`;
@@ -202,8 +203,18 @@ function update() {
   if (state.winner === null && p.bot && !pending) botTimer = setTimeout(() => throwDart(botThrow(botAim(game.cfg, state), BOTS[p.bot].sigma)), 900);
 }
 
+// Caller: announces every dart. iOS only speaks after a first utterance from a tap, hence say("") on taps.
+let caller = true;
+try { caller = localStorage.getItem("darts.caller") !== "0"; } catch {}
+const say = t => { if (!window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; u.rate = 1.05; speechSynthesis.speak(u); };
+const callText = d => !d.seg ? "Daneben" : d.seg === 25 ? (d.mult === 2 ? "Bullseye" : "Fünfundzwanzig") : ["", "", "Doppel ", "Triple "][d.mult] + d.seg;
+function showCaller() { $("callerBtn").textContent = caller ? "🔊" : "🔇"; }
+$("callerBtn").onclick = () => { caller = !caller; try { localStorage.setItem("darts.caller", caller ? "1" : "0"); } catch {} showCaller(); say(caller ? "Caller an" : ""); };
+showCaller();
+
 function throwDart(d) {
   if (!game || state.winner !== null) return;
+  if (caller) say(callText(d));
   const human = !game.cfg.players[state.cur].bot;
   if (d.x != null) { d.x = Math.round(d.x); d.y = Math.round(d.y); }
   game.darts.push(d);
@@ -401,9 +412,10 @@ function tick() {
   const pts = [];
   for (const i of mask) if (d[i] && d[i - 1] + d[i + 1] + d[i - w] + d[i + w] >= 2) pts.push([i % w, (i / w) | 0]);
   if (pts.length < mask.length * 0.001) return; // nothing new
+  const before = ref;
   ref = g;
   if (pts.length > mask.length * 0.08) return; // big change (person, light): new reference, no dart
-  lastTip = N(...findTip(pts));
+  lastTip = N(...findTip(pts, g, before, w, h));
   const [bx, by] = apply(H, ...lastTip);
   throwDart({ ...scoreAt(bx, by), x: bx, y: by });
 }
