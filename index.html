@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Darts Zähler</title>
+<meta name="claude:search" content="Ein Darts-Zähler fürs Handy, der geworfene Darts über die Kamera erkennt und automatisch zählt. Spieler und Computer-Bots in vier Stärken anlegen, X01 (101 bis 1001, Double In, Double oder Master Out), Cricket, Cut Throat, Around the Clock, Shanghai, High Score, Bob's 27, Halve It und Killer spielen, Eingabe auch per Ziffernfeld. Dunkles Design mit Dartscheibe, Spielverlauf mit Durchschnitten.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0e1311;--card:#18201c;--line:#2b3631;--ink:#f3efe4;--dim:#9aa69f;--red:#e23b3b;--green:#1f9d55;--gold:#f2b631}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;padding:calc(env(safe-area-inset-top) + 8px) max(14px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 20px) max(14px,env(safe-area-inset-left))}
+main{max-width:720px;margin:auto}
+h1,h2,.score,.turn div,.pad button,.win{font-family:"Barlow Condensed",system-ui,sans-serif}
+h1{font-size:46px;line-height:1.05;margin:0}
+h2{font-size:21px;margin:24px 0 6px;color:var(--dim)}
+button,select,input{font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+button{cursor:pointer}button:disabled{opacity:.35}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}.grow{flex:1}
+.card{background:var(--card);border-radius:12px;padding:10px 14px;margin:6px 0}
+[hidden]{display:none!important}
+.hero{display:flex;gap:18px;align-items:center;margin:6px 0}.hero svg{width:40%;max-width:230px;flex:none}
+.hero p{margin:6px 0 0;color:var(--dim)}
+.small{color:var(--dim);font-size:14px}
+.player{display:flex;justify-content:space-between;align-items:center;gap:8px;border:2px solid transparent;margin:6px 0}
+.player.on{border-color:var(--green)}.player.out{opacity:.45}
+.score{font-size:48px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.play{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:14px;align-items:center;margin:10px 0}
+.turn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.turn div{background:var(--card);border-radius:10px;text-align:center;padding:8px 0;font-size:26px;font-weight:600;min-height:52px}
+.pad{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:12px}
+.pad button{padding:0;font-size:21px;font-weight:600}.pad .on{background:var(--gold);border-color:var(--gold);color:#000}
+.cam{position:relative;margin-top:10px}.cam video{width:100%;display:block;border-radius:10px;background:#000}
+.cam canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.win{background:var(--green);color:#fff;font-size:30px;font-weight:700;text-align:center}
+.bust{color:var(--red);font-weight:600}
+label{display:flex;gap:8px;align-items:center}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)}
+#msg{color:var(--red)}
+</style>
+</head>
+<body>
+<main>
+<section id="setup">
+  <div class="hero"><svg viewBox="-225 -225 450 450" class="dartboard" aria-hidden="true"></svg>
+    <div><h1>Darts Zähler</h1><p>Kamera erkennt deine Darts, der Zähler rechnet. Gegen Freunde oder Bots.</p></div></div>
+  <button id="resume" class="primary" style="width:100%" hidden>Laufendes Spiel fortsetzen</button>
+  <h2>Spieler</h2>
+  <div id="players"></div>
+  <form id="addForm" class="row">
+    <input id="pname" style="flex:1 1 100%" placeholder="Name" maxlength="20" autocomplete="off" aria-label="Name">
+    <select id="ptype" class="grow" aria-label="Spielertyp"><option value="0">Mensch</option></select>
+    <button>Hinzufügen</button>
+  </form>
+  <h2>Modus</h2>
+  <select id="mode" style="width:100%" aria-label="Spielmodus">
+    <option value="x01">X01 (301, 501 …)</option><option value="cricket">Cricket</option><option value="atc">Around the Clock</option>
+    <option value="shanghai">Shanghai</option><option value="highscore">High Score</option><option value="bobs27">Bob's 27</option>
+    <option value="halveit">Halve It</option><option value="killer">Killer</option>
+  </select>
+  <div id="x01opts" class="row">
+    <select id="startPts" class="grow" aria-label="Startpunkte"><option>101</option><option>201</option><option>301</option><option selected>501</option><option>701</option><option>901</option><option>1001</option></select>
+    <select id="inRule" class="grow" aria-label="Start-Regel"><option value="straight">Straight In</option><option value="double">Double In</option></select>
+    <select id="out" class="grow" aria-label="Finish-Regel"><option value="double">Double Out</option><option value="master">Master Out</option><option value="straight">Straight Out</option></select>
+  </div>
+  <div id="cropts" class="row" hidden><label><input type="checkbox" id="cut"> Cut Throat</label></div>
+  <p id="rules" class="small"></p>
+  <p id="msg"></p>
+  <button id="start" class="primary" style="width:100%">Spiel starten</button>
+  <h2>Verlauf</h2>
+  <div id="history"></div>
+</section>
+
+<section id="game" hidden>
+  <div class="row"><button id="quit">‹ Menü</button><b id="title" class="grow"></b><button id="camBtn">Kamera an</button></div>
+  <div id="win" class="card win" hidden><div id="winName"></div>
+    <div class="row" style="justify-content:center"><button id="again">Revanche</button><button id="menu">Zum Menü</button></div></div>
+  <div id="board"></div>
+  <div class="play">
+    <svg viewBox="-225 -225 450 450" class="dartboard" aria-hidden="true"></svg>
+    <div><div id="turn" class="turn"></div><p id="info" class="small"></p></div>
+  </div>
+  <div id="camBox" hidden>
+    <div class="cam"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas></div>
+    <div class="row"><button id="calib">Kalibrieren</button><button id="pulled" class="primary grow" hidden>Darts gezogen</button></div>
+    <div id="camStatus" class="small"></div>
+  </div>
+  <div class="pad" id="pad"></div>
+  <div class="row"><button id="undo" class="grow">Rückgängig</button></div>
+</section>
+</main>
+<canvas id="work" hidden></canvas>
+
+<script type="module">
+import { SEGS, R, BOTS, MODES, scoreAt, label, avg, replay, botAim, botThrow, killerNumbers, homography, apply, findTip } from './game.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+// ---------- Storage: private per-user db docs when hosted as Claude artifact; localStorage as cache/fallback
+const KEYS = ['players', 'game', 'history', 'calib'];
+const store = { data: {}, db: null, base: '', q: Promise.resolve() };
+for (const k of KEYS) try { store.data[k] = JSON.parse(localStorage.getItem('darts.' + k)); } catch {}
+const get = (k, d) => store.data[k] ?? d;
+function put(k, v) {
+  store.data[k] = v;
+  try { localStorage.setItem('darts.' + k, JSON.stringify(v)); } catch {}
+  // values stored as JSON strings: the db rejects nested arrays (calibration points)
+  if (store.db) store.q = store.q.then(() => store.db.doc(store.base + k).set({ v: JSON.stringify(v) })).catch(e => console.warn('db', e));
+}
+(async () => {
+  try {
+    const db = await window.claude?.use?.('db'), user = db && await window.claude.use('user'), id = user && await user.id();
+    if (!id) return;
+    store.base = `data/users/${id}/`;
+    // shortcut: last writer wins; edits made in the seconds before the db answers can be overwritten
+    for (const k of KEYS) {
+      const snap = await db.doc(store.base + k).get();
+      if (snap.exists) store.data[k] = JSON.parse(snap.data().v);
+      else if (store.data[k] != null && !snap.metadata?.fromCache) await db.doc(store.base + k).set({ v: JSON.stringify(store.data[k]) });
+    }
+    store.db = db;
+    if (!$('setup').hidden) renderSetup();
+  } catch (e) { console.warn('db unavailable', e); }
+})();
+
+// ---------- Dartboard SVG
+const pt = (r, a) => `${(r * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(-r * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
+const band = (r0, r1, a0, a1, f) => `<path fill="${f}" d="M${pt(r0, a0)}L${pt(r1, a0)}A${r1} ${r1} 0 0 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z"/>`;
+const BOARD = '<circle r="225" fill="#050706"/>' + SEGS.map((n, i) => {
+  const a0 = 99 - i * 18, a1 = a0 - 18, odd = i % 2, s = odd ? '#efe3c2' : '#151515', c = odd ? '#1f9d55' : '#e23b3b';
+  const [tx, ty] = pt(195, a0 - 9).split(' ');
+  return band(R.outer, R.tIn, a0, a1, s) + band(R.tIn, R.tOut, a0, a1, c) + band(R.tOut, R.dIn, a0, a1, s) + band(R.dIn, R.dOut, a0, a1, c)
+    + `<text x="${tx}" y="${ty}" fill="#f3efe4" font-size="24" font-family="Barlow Condensed,sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central">${n}</text>`;
+}).join('') + `<circle r="${R.outer}" fill="#1f9d55"/><circle r="${R.bull}" fill="#e23b3b"/>`;
+document.querySelectorAll('.dartboard').forEach(s => s.innerHTML = BOARD + '<g class="marks"></g>');
+const marks = document.querySelector('#game .marks');
+
+// ---------- Setup screen
+let game = null, state = null, mod = 1, pending = false, botTimer = 0;
+for (const [k, b] of Object.entries(BOTS)) $('ptype').add(new Option('Bot · ' + b.name, k));
+const modeName = c => MODES[c.mode].title(c);
+
+function renderSetup() {
+  $('setup').hidden = false; $('game').hidden = true;
+  $('resume').hidden = !get('game');
+  $('players').innerHTML = get('players', []).map((p, i) => `<div class="card row"><label class="grow"><input type="checkbox" data-sel="${i}"${p.sel ? ' checked' : ''}><b>${esc(p.name)}</b> <span class="small">${p.bot ? 'Bot · ' + BOTS[p.bot].name : 'Mensch'}</span></label><button data-del="${i}" aria-label="${esc(p.name)} löschen">✕</button></div>`).join('')
+    || '<p class="small">Noch keine Spieler. Lege unten welche an.</p>';
+  $('history').innerHTML = get('history', []).slice(0, 30).map(h => `<div class="card"><div class="small">${esc(h.date)} · ${esc(h.mode)}</div><b>Sieger: ${esc(h.winner)}</b><div class="small">${h.players.map(p => esc(p.name + ' ' + p.stat)).join(' · ')}</div></div>`).join('')
+    || '<p class="small">Noch keine beendeten Spiele.</p>';
+}
+
+$('players').onclick = e => {
+  const d = e.target.dataset, players = get('players', []);
+  if (d.del) players.splice(+d.del, 1); else if (d.sel) players[+d.sel].sel = e.target.checked; else return;
+  put('players', players); renderSetup();
+};
+$('addForm').onsubmit = e => {
+  e.preventDefault();
+  const name = $('pname').value.trim();
+  if (!name) return;
+  put('players', [...get('players', []), { name, bot: +$('ptype').value, sel: true }]);
+  $('pname').value = ''; renderSetup();
+};
+($('mode').onchange = () => {
+  const m = $('mode').value;
+  $('x01opts').hidden = m !== 'x01'; $('cropts').hidden = m !== 'cricket';
+  $('rules').textContent = MODES[m].rules;
+})();
+$('start').onclick = () => {
+  const sel = get('players', []).filter(p => p.sel).map(({ name, bot }) => ({ name, bot }));
+  const mode = $('mode').value, min = MODES[mode].minPlayers || 1;
+  $('msg').textContent = sel.length >= min ? '' : `Bitte mindestens ${min} Spieler auswählen.`;
+  if (sel.length < min) return;
+  const cfg = { mode, players: sel };
+  if (mode === 'x01') Object.assign(cfg, { start: +$('startPts').value, inRule: $('inRule').value, out: $('out').value });
+  if (mode === 'cricket') cfg.cut = $('cut').checked;
+  if (mode === 'killer') cfg.numbers = killerNumbers(sel.length);
+  startGame(cfg);
+};
+$('resume').onclick = () => { const g = get('game'); startGame(g.cfg, g.darts); };
+
+// ---------- Game screen
+function startGame(cfg, darts = []) {
+  game = { cfg, darts }; pending = false; mod = 1;
+  $('setup').hidden = true; $('game').hidden = false;
+  update();
+}
+
+function update() {
+  state = replay(game.cfg, game.darts);
+  put('game', game);
+  renderGame();
+  clearTimeout(botTimer);
+  const p = game.cfg.players[state.cur];
+  if (state.winner === null && p.bot && !pending) botTimer = setTimeout(() => throwDart(botThrow(botAim(game.cfg, state), BOTS[p.bot].sigma)), 900);
+}
+
+function throwDart(d) {
+  if (!game || state.winner !== null) return;
+  const human = !game.cfg.players[state.cur].bot;
+  if (d.x != null) { d.x = Math.round(d.x); d.y = Math.round(d.y); }
+  game.darts.push(d);
+  state = replay(game.cfg, game.darts);
+  if (human && loop && !state.turn.length && state.winner === null) pending = true; // camera: wait until darts are pulled
+  update();
+}
+
+function endGame() {
+  if (state.winner !== null) {
+    const c = game.cfg, h = get('history', []);
+    h.unshift({ date: new Date().toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }), mode: modeName(c), winner: c.players[state.winner].name,
+      players: c.players.map((p, i) => ({ name: p.name, stat: c.mode === 'x01' ? 'Ø ' + avg(state.players[i]) : String(MODES[c.mode].view(c, state.players[i]).big) })) });
+    put('history', h.slice(0, 100));
+  }
+  put('game', null); game = null;
+}
+
+function renderGame() {
+  const { cfg } = game, over = state.winner !== null, cur = cfg.players[state.cur];
+  $('title').textContent = modeName(cfg);
+  $('board').innerHTML = cfg.players.map((p, i) => {
+    const s = state.players[i], v = MODES[cfg.mode].view(cfg, s);
+    return `<div class="card player${i === state.cur && !over ? ' on' : ''}${s.alive ? '' : ' out'}"><div><b>${esc(p.name)}</b> <span class="small">${p.bot ? 'Bot' : ''}</span><div class="small">${esc(v.sub)}</div></div><div class="score">${esc(v.big)}</div></div>`;
+  }).join('');
+  const shown = state.turn.length ? state.turn : state.last?.darts || [];
+  $('turn').innerHTML = [0, 1, 2].map(i => `<div>${shown[i] ? label(shown[i]) : ''}</div>`).join('');
+  marks.innerHTML = shown.filter(d => d.x != null).map(d => `<circle cx="${d.x}" cy="${-d.y}" r="14" fill="#f2b631" stroke="#000" stroke-width="4"/>`).join('');
+  $('info').innerHTML = over ? '' : (state.last?.bust && !state.turn.length ? '<span class="bust">Bust!</span> ' : '') + `${esc(cur.name)} ist dran` + (cur.bot && !pending ? ', wirft gleich' : '');
+  $('win').hidden = !over;
+  if (over) $('winName').textContent = `${cfg.players[state.winner].name} gewinnt!`;
+  $('pad').querySelectorAll('button').forEach(b => b.disabled = over || !!cur.bot);
+  $('undo').disabled = !game.darts.length;
+  $('pulled').hidden = !pending;
+  if (loop) drawOverlay();
+}
+
+$('pad').innerHTML = Array.from({ length: 20 }, (_, i) => `<button data-seg="${i + 1}">${i + 1}</button>`).join('')
+  + '<button data-seg="25">25</button><button data-mod="2" style="grid-column:span 2">Double</button><button data-mod="3" style="grid-column:span 2">Triple</button><button data-seg="0" style="grid-column:span 3">Miss</button>';
+$('pad').onclick = e => {
+  const d = e.target.dataset;
+  if (d.mod) mod = mod === +d.mod ? 1 : +d.mod;
+  else if (d.seg) {
+    const seg = +d.seg;
+    if (!(seg === 25 && mod === 3)) throwDart({ seg, mult: seg ? mod : 0 });
+    mod = 1;
+  }
+  $('pad').querySelectorAll('[data-mod]').forEach(b => b.classList.toggle('on', +b.dataset.mod === mod));
+};
+$('undo').onclick = () => {
+  // also take back bot darts, so undo always reaches the last human dart
+  do { game.darts.pop(); state = replay(game.cfg, game.darts); } while (game.darts.length && game.cfg.players[state.cur].bot);
+  pending = false; update();
+};
+$('quit').onclick = () => { clearTimeout(botTimer); stopCam(); if (state.winner !== null) endGame(); game = null; renderSetup(); };
+$('menu').onclick = () => $('quit').click();
+$('again').onclick = () => { const c = game.cfg; endGame(); startGame({ ...c, players: [...c.players.slice(1), c.players[0]] }); };
+
+// ---------- Camera: calibration + dart detection
+const video = $('video'), ov = $('overlay'), work = $('work'), wctx = work.getContext('2d', { willReadFrequently: true });
+const BOARD_PTS = [[0, 170], [170, 0], [0, -170], [-170, 0]];
+const HINTS = ['oben: äußerer Rand der Doppel-20', 'rechts: äußerer Rand der Doppel-6', 'unten: äußerer Rand der Doppel-3', 'links: äußerer Rand der Doppel-11'];
+const PW = 400; // processing width in px: ~1.5 mm per pixel when the board fills the frame
+let loop = 0, calib = null, H = null, Hinv = null, mask = null, tapPts = null, drag = null, ref = null, prev = null, still = 0, lastTip = null;
+
+function setCalib(p) {
+  calib = p; H = p && homography(p, BOARD_PTS); Hinv = p && homography(BOARD_PTS, p);
+  mask = null; drawOverlay();
+}
+
+$('camBtn').onclick = async () => {
+  if (loop) return stopCam();
+  $('camBox').hidden = false;
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    await video.play();
+  } catch (e) {
+    $('camStatus').textContent = e.name === 'NotAllowedError'
+      ? 'Kamera nicht erlaubt. In der Claude-App gibt es keine Kamera: öffne den Link in Safari und erlaube den Zugriff.'
+      : 'Keine Kamera gefunden.';
+    return;
+  }
+  navigator.wakeLock?.request('screen').catch(() => {});
+  $('camBtn').textContent = 'Kamera aus';
+  loop = setInterval(tick, 150);
+  setCalib(get('calib'));
+  renderGame();
+};
+function stopCam() {
+  clearInterval(loop); loop = 0; pending = false; tapPts = null;
+  video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null;
+  $('camBox').hidden = true; $('camBtn').textContent = 'Kamera an';
+}
+video.onloadedmetadata = () => drawOverlay();
+addEventListener('resize', () => loop && drawOverlay());
+
+function drawOverlay() {
+  const k = devicePixelRatio, w = ov.width = ov.clientWidth * k, h = ov.height = ov.clientHeight * k, c = ov.getContext('2d');
+  const dot = ([x, y], r, f) => { c.fillStyle = f; c.beginPath(); c.arc(x * w, y * h, r * k, 0, 7); c.fill(); };
+  if (Hinv && !tapPts) {
+    const P = (r, a) => { const [u, v] = apply(Hinv, r * Math.cos(a), r * Math.sin(a)); return [u * w, v * h]; };
+    c.strokeStyle = 'rgba(31,157,85,.9)'; c.lineWidth = 1.5 * k; c.beginPath();
+    for (const r of [R.dOut, R.dIn, R.tOut, R.tIn, R.outer]) for (let i = 0; i <= 72; i++) c[i ? 'lineTo' : 'moveTo'](...P(r, i / 36 * Math.PI));
+    for (let i = 0; i < 20; i++) { const a = (99 - i * 18) * Math.PI / 180; c.moveTo(...P(R.outer, a)); c.lineTo(...P(R.dOut, a)); }
+    c.stroke();
+    calib.forEach(p => dot(p, 7, 'rgba(242,182,49,.8)'));
+  }
+  (tapPts || []).forEach(p => dot(p, 7, '#f2b631'));
+  if (lastTip) dot(lastTip, 6, '#e23b3b');
+  const cur = game && game.cfg.players[state.cur];
+  $('camStatus').textContent = tapPts ? `Kalibrieren ${tapPts.length + 1}/4: tippe ${HINTS[tapPts.length]}.`
+    : !calib ? 'Noch nicht kalibriert: tippe auf Kalibrieren.'
+    : pending ? 'Zug beendet. Darts ziehen, dann auf „Darts gezogen“ tippen.'
+    : cur?.bot ? 'Bot ist dran, Erkennung pausiert.'
+    : 'Erkennung aktiv. Gelbe Punkte ziehen, bis das grüne Netz auf der Scheibe liegt.';
+}
+
+$('calib').onclick = () => { tapPts = []; drawOverlay(); };
+$('pulled').onclick = () => { pending = false; ref = prev = null; lastTip = null; update(); };
+const norm = e => { const r = ov.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+ov.onpointerdown = e => {
+  if (tapPts) {
+    tapPts.push(norm(e));
+    if (tapPts.length === 4) { const p = tapPts; tapPts = null; put('calib', p); setCalib(p); } else drawOverlay();
+    return;
+  }
+  if (!calib) return;
+  const [x, y] = norm(e), r = ov.getBoundingClientRect();
+  const i = calib.findIndex(([px, py]) => Math.hypot((px - x) * r.width, (py - y) * r.height) < 40);
+  if (i < 0) return;
+  drag = { i, x: e.clientX, y: e.clientY, p: calib[i] };
+  ov.setPointerCapture(e.pointerId);
+};
+ov.onpointermove = e => {
+  if (!drag) return;
+  const r = ov.getBoundingClientRect(), p = calib.slice();
+  // moves at 30% of finger speed, for pixel-precise fine tuning
+  p[drag.i] = [drag.p[0] + (e.clientX - drag.x) / r.width * 0.3, drag.p[1] + (e.clientY - drag.y) / r.height * 0.3];
+  setCalib(p);
+};
+ov.onpointerup = ov.onpointercancel = () => { if (drag) { drag = null; put('calib', calib); } };
+
+function tick() {
+  if (!H || !video.videoWidth) return;
+  const w = PW, h = Math.round(PW * video.videoHeight / video.videoWidth);
+  if (!mask) { // pixels on or just around the board (flights stick out past the double ring)
+    work.width = w; work.height = h;
+    const m = [];
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (Math.hypot(...apply(H, x / w, y / h)) < 260) m.push(y * w + x);
+    mask = Int32Array.from(m); ref = prev = null;
+  }
+  if (!mask.length) return; // calibration puts the board outside the image
+  wctx.drawImage(video, 0, 0, w, h);
+  const px = wctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+  for (let i = 0; i < g.length; i++) g[i] = (px[4 * i] * 77 + px[4 * i + 1] * 150 + px[4 * i + 2] * 29) >> 8;
+  if (!prev) { ref = prev = g; return; }
+  let moving = 0;
+  for (const i of mask) if (Math.abs(g[i] - prev[i]) > 20) moving++;
+  prev = g;
+  if (moving > mask.length * 0.002) { still = 0; return; }
+  if (++still < 3) return; // wait until the image is still (dart stopped wobbling, arm gone)
+  const cur = game && game.cfg.players[state.cur];
+  if (pending || tapPts || drag || !cur || cur.bot || state.winner !== null) { ref = g; return; }
+  const d = new Uint8Array(w * h);
+  for (const i of mask) d[i] = Math.abs(g[i] - ref[i]) > 30;
+  const pts = [];
+  for (const i of mask) if (d[i] && d[i - 1] + d[i + 1] + d[i - w] + d[i + w] >= 2) pts.push([i % w, (i / w) | 0]);
+  if (pts.length < mask.length * 0.001) return; // nothing new
+  ref = g;
+  if (pts.length > mask.length * 0.08) return; // big change (person, light): new reference, no dart
+  const [tx, ty] = findTip(pts), [bx, by] = apply(H, tx / w, ty / h);
+  lastTip = [tx / w, ty / h];
+  throwDart({ ...scoreAt(bx, by), x: bx, y: by });
+}
+
+renderSetup();
+</script>
+</body>
+</html>
