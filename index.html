@@ -14,7 +14,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;padding:calc(env(safe-area-inset-top) + 8px) max(14px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 20px) max(14px,env(safe-area-inset-left))}
 main{max-width:720px;margin:auto}
-h1,h2,.score,.turn div,.pad button,.win{font-family:"Barlow Condensed",system-ui,sans-serif}
+h1,h2,.pad button,.win{font-family:"Barlow Condensed",system-ui,sans-serif}
 h1{font-size:46px;line-height:1.05;margin:0}
 h2{font-size:21px;margin:24px 0 6px;color:var(--dim)}
 button,select,input{font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
@@ -27,12 +27,6 @@ button{cursor:pointer}button:disabled{opacity:.35}
 .hero{display:flex;gap:18px;align-items:center;margin:6px 0}.hero svg{width:40%;max-width:230px;flex:none}
 .hero p{margin:6px 0 0;color:var(--dim)}
 .small{color:var(--dim);font-size:14px}
-.player{display:flex;justify-content:space-between;align-items:center;gap:8px;border:2px solid transparent;margin:6px 0}
-.player.on{border-color:var(--green)}.player.out{opacity:.45}
-.score{font-size:48px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
-.play{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:14px;align-items:center;margin:10px 0}
-.turn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.turn div{background:var(--card);border-radius:10px;text-align:center;padding:8px 0;font-size:26px;font-weight:600;min-height:52px}
 .pad{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:12px}
 .pad button{padding:0;font-size:21px;font-weight:600}.pad .on{background:var(--gold);border-color:var(--gold);color:#000}
 .cam{position:relative;margin-top:10px;overflow:hidden;border-radius:10px;background:#000}.cam video{width:100%;display:block}
@@ -43,6 +37,38 @@ button{cursor:pointer}button:disabled{opacity:.35}
 label{display:flex;gap:8px;align-items:center}
 input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)}
 #msg{color:var(--red)}
+/* game screen: light scoreboard left, keypad right (stacked on narrow phones) */
+main:has(#game:not([hidden])){max-width:1180px}
+body:has(#game:not([hidden])){background:#e4e4e8;color-scheme:light}
+#game{--gl:#d4d4d9;color:#111;font-family:system-ui,-apple-system,sans-serif}
+#game button{background:#fff;color:#111;border-color:transparent}
+.gbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-bottom:10px}
+.gbar .link{background:none!important;justify-self:start;padding:6px 2px;color:#333!important}
+.gtitle{text-align:center;line-height:1.2}.gtitle small{display:block;font-size:11px;color:#666}
+.gtools{justify-self:end;display:flex;gap:6px}.gtools button{white-space:nowrap;padding:8px 10px}
+.gmain{display:grid;gap:12px;align-items:start}
+@media(min-width:760px){.gmain{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.prow{display:grid;grid-template-columns:10px minmax(0,1.3fr) minmax(0,1.6fr) minmax(0,1fr);background:#fff;border-bottom:1px solid var(--gl)}
+.prow .bar{background:#c8c8cc}.prow.on .bar{background:#d8323c}.prow.out{opacity:.45}
+.pmain{position:relative;padding:6px 10px 4px;border-right:1px solid var(--gl)}
+.pscore{font-size:54px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.pcount{position:absolute;top:4px;right:8px;font-size:13px;color:#555;display:flex;gap:3px;align-items:center}
+.pname{font-size:26px;color:#333;border-top:1px solid var(--gl);margin:6px -10px 0;padding:4px 10px 0}
+.pturn,.pls{display:grid;grid-template-rows:auto 1fr;text-align:center}
+.pturn{grid-template-columns:repeat(3,minmax(0,1fr));border-right:1px solid var(--gl)}
+.pturn span{font-size:28px;padding:10px 0;min-height:58px;border-bottom:1px solid var(--gl);border-right:1px solid var(--gl)}.pturn span:nth-child(3){border-right:0}
+.pturn b,.pls b{grid-column:1/-1;align-self:center;font-weight:400;font-size:30px;padding:4px 0}
+.pls{grid-template-columns:1fr 1fr}
+.pls span{font-size:42px;line-height:1.3;border-bottom:1px solid var(--gl);position:relative}.pls span:first-child{border-right:1px solid var(--gl)}
+.pls small{position:absolute;right:5px;bottom:2px;font-size:11px;color:#666}.pls b.sub{font-size:14px}
+.bustcell{color:#d8323c}
+.ghead{background:#d2d2d7;color:#3a3a3c;font-size:24px;padding:10px 14px;border-radius:12px 12px 0 0}
+#game .pad{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0;padding:8px;background:#ebebee;border-radius:0 0 12px 12px}
+#game .pad button{font:500 26px system-ui,-apple-system,sans-serif;min-height:66px;background:#f6f6f8;box-shadow:0 1px 2px #0003}
+#game .pad .dbl{background:#f0952d;color:#fff}#game .pad .tpl{background:#f26a25;color:#fff}#game .pad .back{background:#c9323d;color:#fff}
+#game .pad .on{box-shadow:inset 0 0 0 4px #000a}
+#game .cam{margin-top:12px}#game .small{color:#555}
+@media(max-width:759px){.pscore{font-size:40px}.pname{font-size:20px}.pturn span{font-size:20px;min-height:46px}.pturn b{font-size:24px}.pls span{font-size:30px}.pls b{font-size:18px}#game .pad button{min-height:54px;font-size:22px}.ghead{font-size:19px}}
 </style>
 </head>
 <body>
@@ -78,27 +104,24 @@ input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)
 </section>
 
 <section id="game" hidden>
-  <div class="row"><button id="quit">‹ Menü</button><b id="title" class="grow"></b><button id="callerBtn" aria-label="Caller an/aus">🔊</button><button id="camBtn">Kamera an</button></div>
+  <div class="gbar"><button id="quit" class="link">‹ Abbrechen</button><div class="gtitle"><b>Im Spiel</b><small id="title"></small></div>
+    <div class="gtools"><button id="callerBtn" aria-label="Caller an/aus">🔊</button><button id="camBtn">Kamera an</button></div></div>
   <div id="win" class="card win" hidden><div id="winName"></div>
     <div class="row" style="justify-content:center"><button id="again">Revanche</button><button id="menu">Zum Menü</button></div></div>
+  <div class="gmain"><div>
   <div id="board"></div>
-  <div class="play">
-    <svg viewBox="-225 -225 450 450" class="dartboard" aria-hidden="true"></svg>
-    <div><div id="turn" class="turn"></div><p id="info" class="small"></p></div>
-  </div>
   <div id="camBox" hidden>
     <div class="cam"><div id="camView"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas></div></div>
     <div class="row"><button id="redetect">Scheibe neu suchen</button><button id="pulled" class="primary grow" hidden>Darts gezogen</button></div>
     <div id="camStatus" class="small"></div>
-  </div>
-  <div class="pad" id="pad"></div>
-  <div class="row"><button id="undo" class="grow">Rückgängig</button></div>
+  </div></div>
+  <div><div id="info" class="ghead" aria-live="polite"></div><div class="pad" id="pad"></div></div></div>
 </section>
 </main>
 <canvas id="work" hidden></canvas>
 
 <script type="module">
-import { SEGS, R, BOTS, MODES, detectBoard, boardBox, zoomFor, scoreAt, label, avg, replay, botAim, botThrow, killerNumbers, homography, apply, findDart } from './game.js';
+import { SEGS, R, BOTS, MODES, detectBoard, boardBox, zoomFor, scoreAt, label, avg, replay, botAim, botThrow, killerNumbers, homography, apply, findDart, checkout, value } from './game.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -139,8 +162,7 @@ const BOARD = '<circle r="225" fill="#050706"/>' + SEGS.map((n, i) => {
   return band(R.outer, R.tIn, a0, a1, s) + band(R.tIn, R.tOut, a0, a1, c) + band(R.tOut, R.dIn, a0, a1, s) + band(R.dIn, R.dOut, a0, a1, c)
     + `<text x="${tx}" y="${ty}" fill="#f3efe4" font-size="24" font-family="Barlow Condensed,sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central">${n}</text>`;
 }).join('') + `<circle r="${R.outer}" fill="#1f9d55"/><circle r="${R.bull}" fill="#e23b3b"/>`;
-document.querySelectorAll('.dartboard').forEach(s => s.innerHTML = BOARD + '<g class="marks"></g>');
-const marks = document.querySelector('#game .marks');
+document.querySelectorAll('.dartboard').forEach(s => s.innerHTML = BOARD);
 
 // ---------- Setup screen
 let game = null, state = null, mod = 1, pending = false, botTimer = 0;
@@ -233,17 +255,28 @@ function endGame() {
   put('game', null); game = null;
 }
 
+const OUT = { straight: 'Str-Out', double: 'Dbl-Out', master: 'Mst-Out' }, outOf = c => c.out ?? (c.doubleOut ? 'double' : 'straight');
+const DART = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 14l7-7m0 0l2-4 3 3-4 2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+const num = (x, k = 2) => x.toFixed(k).replace('.', ',');
+
 function renderGame() {
-  const { cfg } = game, over = state.winner !== null, cur = cfg.players[state.cur];
-  $('title').textContent = modeName(cfg);
+  const { cfg } = game, over = state.winner !== null, cur = cfg.players[state.cur], x01 = cfg.mode === 'x01';
+  $('title').textContent = x01 ? `X01 (${cfg.start}P${cfg.inRule === 'double' ? ', Dbl-In' : ''}, ${OUT[outOf(cfg)]})` : modeName(cfg);
+  // one row per player: rest | this (or last) visit's darts and their sum | legs, sets, average
   $('board').innerHTML = cfg.players.map((p, i) => {
-    const s = state.players[i], v = MODES[cfg.mode].view(cfg, s);
-    return `<div class="card player${i === state.cur && !over ? ' on' : ''}${s.alive ? '' : ' out'}"><div><b>${esc(p.name)}</b> <span class="small">${p.bot ? 'Bot' : ''}</span><div class="small">${esc(v.sub)}</div></div><div class="score">${esc(v.big)}</div></div>`;
+    const s = state.players[i], v = MODES[cfg.mode].view(cfg, s), now = i === state.cur && !over;
+    const ds = now ? state.turn : s.lastTurn || [], bust = !now && s.lastBust;
+    const legs = (cfg.legs?.[p.name] || 0) + (state.winner === i ? 1 : 0);
+    return `<div class="prow${now ? ' on' : ''}${s.alive ? '' : ' out'}"><div class="bar"></div>
+      <div class="pmain"><span class="pcount">${DART}${s.thrown}</span><div class="pscore">${esc(v.big)}</div><div class="pname">${esc(p.name)}${p.bot ? ' <small>Bot</small>' : ''}</div></div>
+      <div class="pturn">${[0, 1, 2].map(k => `<span>${ds[k] ? (ds[k].seg ? label(ds[k]) : '0') : ''}</span>`).join('')}<b${bust ? ' class="bustcell"' : ''}>${bust ? 'Bust' : ds.reduce((a, d) => a + value(d), 0)}</b></div>
+      <div class="pls"><span>${legs}<small>L</small></span><span>0<small>S</small></span>${x01 || cfg.mode === 'highscore' ? `<b>Ø ${num(s.thrown ? s.points / s.thrown * 3 : 0)}</b>` : `<b class="sub">${esc(v.sub)}</b>`}</div></div>`;
   }).join('');
-  const shown = state.turn.length ? state.turn : state.last?.darts || [];
-  $('turn').innerHTML = [0, 1, 2].map(i => `<div>${shown[i] ? label(shown[i]) : ''}</div>`).join('');
-  marks.innerHTML = shown.filter(d => d.x != null).map(d => `<circle cx="${d.x}" cy="${-d.y}" r="14" fill="#f2b631" stroke="#000" stroke-width="4"/>`).join('');
-  $('info').innerHTML = over ? '' : (state.last?.bust && !state.turn.length ? '<span class="bust">Bust!</span> ' : '') + `${esc(cur.name)} ist dran` + (cur.bot && !pending ? ', wirft gleich' : '');
+  // header: round and, in X01, the finish with the darts left in this visit
+  const ps = state.players[state.cur], left = 3 - state.turn.length;
+  const co = x01 && ps.opened && ps.score <= 180 && checkout(ps.score, outOf(cfg), left);
+  $('info').innerHTML = over ? 'Spiel vorbei' : (x01 ? `Runde ${ps.turns + 1}` + (co ? ', Checkout: ' + co.map(label).join(' ') : '') : esc(MODES[cfg.mode].view(cfg, ps).sub))
+    + (state.last?.bust && !state.turn.length ? ' · <span class="bustcell">Bust!</span>' : '') + (cur.bot && !over ? ` · ${esc(cur.name)} wirft` : '');
   $('win').hidden = !over;
   if (over) $('winName').textContent = `${cfg.players[state.winner].name} gewinnt!`;
   $('pad').querySelectorAll('button').forEach(b => b.disabled = over || !!cur.bot);
@@ -253,7 +286,8 @@ function renderGame() {
 }
 
 $('pad').innerHTML = Array.from({ length: 20 }, (_, i) => `<button data-seg="${i + 1}">${i + 1}</button>`).join('')
-  + '<button data-seg="25">25</button><button data-mod="2" style="grid-column:span 2">Double</button><button data-mod="3" style="grid-column:span 2">Triple</button><button data-seg="0" style="grid-column:span 3">Miss</button>';
+  + '<button data-seg="25">25</button><button data-seg="0" aria-label="Daneben">0</button><button data-mod="2" class="dbl" style="grid-column:span 2">DOUBLE</button>'
+  + '<button id="undo" class="back" style="grid-column:span 2">ZURÜCK</button><button data-mod="3" class="tpl" style="grid-column:span 2">TRIPLE</button>';
 $('pad').onclick = e => {
   const d = e.target.dataset;
   if (d.mod) mod = mod === +d.mod ? 1 : +d.mod;
@@ -271,7 +305,10 @@ $('undo').onclick = () => {
 };
 $('quit').onclick = () => { clearTimeout(botTimer); stopCam(); if (state.winner !== null) endGame(); game = null; renderSetup(); };
 $('menu').onclick = () => $('quit').click();
-$('again').onclick = () => { const c = game.cfg; endGame(); startGame({ ...c, players: [...c.players.slice(1), c.players[0]] }); };
+$('again').onclick = () => { // legs won carry over into the rematch
+  const c = game.cfg, w = c.players[state.winner].name, legs = { ...c.legs, [w]: (c.legs?.[w] || 0) + 1 };
+  endGame(); startGame({ ...c, legs, players: [...c.players.slice(1), c.players[0]] });
+};
 
 // ---------- Camera: automatic board detection, zoom onto the board, dart detection
 const video = $('video'), ov = $('overlay'), work = $('work'), wctx = work.getContext('2d', { willReadFrequently: true });

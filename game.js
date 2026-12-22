@@ -199,12 +199,24 @@ export function addDart(cfg, s, d) {
 function endTurn(cfg, s, bust) {
   const m = MODES[cfg.mode], p = s.players[s.cur];
   m.turnEnd?.(cfg, s, p);
-  p.turns++;
+  p.turns++; p.lastTurn = s.turn; p.lastBust = bust;
   s.last = { player: s.cur, darts: s.turn, bust };
   s.turn = [];
   if (s.winner === null) s.winner = m.over?.(cfg, s) ?? null;
   if (s.winner !== null || !s.players.some(o => o.alive)) return;
   do s.cur = (s.cur + 1) % s.players.length; while (!s.players[s.cur].alive);
+}
+
+// X01 finish with at most n darts: fewest darts, high scores first; the last dart obeys the out rule. null if none.
+const ALL = [...[3, 2, 1].flatMap(m => Array.from({ length: 20 }, (_, i) => ({ seg: 20 - i, mult: m }))), { seg: 25, mult: 2 }, { seg: 25, mult: 1 }]
+  .sort((a, b) => value(b) - value(a));
+export function checkout(rest, out, n = 3) {
+  const fin = ALL.filter(d => out === "straight" || d.mult === 2 || (out === "master" && d.mult === 3))
+    .sort((a, b) => (out === "straight" ? a.mult - b.mult : 0)); // straight out: finish on a single where possible
+  const go = (r, k) => { const f = fin.find(d => value(d) === r); if (f) return [f]; if (k < 2) return null;
+    for (const d of ALL) if (value(d) < r) { const t = go(r - value(d), k - 1); if (t) return [d, ...t]; } return null; };
+  for (let k = 1; k <= n; k++) { const c = go(rest, k); if (c) return c; }
+  return null;
 }
 
 export const replay = (cfg, darts) => darts.reduce((s, d) => addDart(cfg, s, d), newState(cfg));

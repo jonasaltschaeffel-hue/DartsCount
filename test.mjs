@@ -1,6 +1,6 @@
 // Run: node test.mjs
 import assert from 'node:assert/strict';
-import { SEGS, detectBoard, boardBox, zoomFor, scoreAt, replay, homography, apply, findTip, botThrow, aimPoint, botAim, label } from './game.js';
+import { SEGS, detectBoard, boardBox, zoomFor, scoreAt, replay, homography, apply, findTip, botThrow, aimPoint, botAim, label, checkout } from './game.js';
 
 // Scoring
 assert.deepEqual(scoreAt(0, 0), { seg: 25, mult: 2 });
@@ -44,6 +44,9 @@ assert.equal(replay(din, [D(20), D(10, 2), D(20)]).players[0].score, 61); // S20
 const mo = { mode: 'x01', start: 60, out: 'master', players: two };
 assert.equal(replay(mo, [D(20, 3)]).winner, 0);
 assert.equal(replay({ ...mo, out: 'double' }, [D(20, 3)]).last.bust, true);
+const co = (r, o, n) => checkout(r, o, n)?.map(label).join(' ') ?? null;
+assert.equal(co(170, 'double'), 'T20 T20 Bull'); assert.equal(co(169, 'double'), null);
+assert.equal(co(41, 'double', 1), null); assert.equal(co(32, 'double', 1), 'D16'); assert.equal(co(7, 'straight', 1), '7');
 
 // Cricket
 const cr = { mode: 'cricket', players: two };
