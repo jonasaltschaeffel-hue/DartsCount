@@ -98,7 +98,7 @@ input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)
 <canvas id="work" hidden></canvas>
 
 <script type="module">
-import { SEGS, R, BOTS, MODES, detectBoard, boardBox, zoomFor, scoreAt, label, avg, replay, botAim, botThrow, killerNumbers, homography, apply, findTip } from './game.js';
+import { SEGS, R, BOTS, MODES, detectBoard, boardBox, zoomFor, scoreAt, label, avg, replay, botAim, botThrow, killerNumbers, homography, apply, findDart } from './game.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -276,8 +276,8 @@ $('again').onclick = () => { const c = game.cfg; endGame(); startGame({ ...c, pl
 // ---------- Camera: automatic board detection, zoom onto the board, dart detection
 const video = $('video'), ov = $('overlay'), work = $('work'), wctx = work.getContext('2d', { willReadFrequently: true });
 const BOARD_PTS = [[0, 170], [170, 0], [0, -170], [-170, 0]];
-const PW = 400, DW = 800; // processing width of the board crop (~1.3 mm per px) and of the full-frame board search
-let loop = 0, H = null, Hinv = null, box = null, zoomed = false, refined = 0, pause = 0, mask = null, ref = null, prev = null, still = 0, lastTip = null, diag = null;
+const PW = 400, DW = 800; // processing width of the board crop (~1.3 mm per px; an iPhone at 2 m sees it with ~360 px) and of the full-frame board search
+let loop = 0, H = null, Hinv = null, box = null, zoomed = false, refined = 0, pause = 0, mask = null, ref = null, prev = null, still = 0, lastTip = null, lastLabel = "", cand = null, drift = [0, 0], fresh = false, offBoard = 0, diag = null;
 const maskCv = document.createElement("canvas");
 const WHY = { // why the board search failed, as a hint for the player
   farbe: "Kaum Rot/Grün im Bild: mehr Licht oder näher heran.",
@@ -355,7 +355,11 @@ function drawOverlay() {
     diag.cls.forEach((v, i) => v && im.data.set(v === 1 ? [255, 70, 70, 210] : [70, 255, 130, 210], 4 * i));
     mc.putImageData(im, 0, 0); c.drawImage(maskCv, 0, 0, w, h);
   }
-  if (lastTip) { c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(lastTip[0] * w, lastTip[1] * h, 3 * k, 0, 7); c.fill(); }
+  if (lastTip) { // where the app saw the tip, and what it scored there
+    c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(lastTip[0] * w, lastTip[1] * h, 3 * k, 0, 7); c.fill();
+    c.font = `700 ${16 * k}px "Barlow Condensed",sans-serif`; c.textAlign = "left"; c.textBaseline = "middle"; c.lineWidth = 3 * k;
+    c.strokeStyle = "#000"; c.strokeText(lastLabel, lastTip[0] * w + 6 * k, lastTip[1] * h); c.fillStyle = "#fff"; c.fillText(lastLabel, lastTip[0] * w + 6 * k, lastTip[1] * h);
+  }
   const cur = game && game.cfg.players[state.cur];
   $('camStatus').textContent = !H ? 'Suche Dartscheibe … ' + (WHY[diag?.reason] || 'Die ganze Scheibe muss im Bild sein, die 20 oben.')
     : pending ? 'Zug beendet. Darts ziehen, dann auf „Darts gezogen“ tippen.'
@@ -364,7 +368,8 @@ function drawOverlay() {
 }
 
 $('redetect').onclick = () => { zoomed = false; camZoom(1); setBoard(null); };
-$('pulled').onclick = () => { pending = false; ref = prev = null; lastTip = null; update(); };
+// fresh: the first still picture after "pulled" is the new empty board, whatever changed (darts pulled only now)
+$('pulled').onclick = () => { pending = false; ref = prev = cand = null; fresh = true; lastTip = null; update(); };
 
 function tick() {
   if (!video.videoWidth || Date.now() < pause) return;
@@ -394,30 +399,38 @@ function tick() {
   if (!mask) { // pixels on or just around the board (flights stick out past the double ring)
     const m = [];
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (Math.hypot(...apply(H, ...N(x, y))) < 260) m.push(y * w + x);
-    mask = Int32Array.from(m); ref = prev = null;
+    mask = Int32Array.from(m); ref = prev = cand = null; drift = [0, 0];
   }
   if (!mask.length) return;
   const g = new Uint8Array(w * h);
   for (let i = 0; i < g.length; i++) g[i] = (px[4 * i] * 77 + px[4 * i + 1] * 150 + px[4 * i + 2] * 29) >> 8;
-  if (!prev) { ref = prev = g; return; }
+  if (!prev) { ref = px; prev = g; return; } // ref: colour frame before the throw; prev: last grey frame (motion)
   let moving = 0;
   for (const i of mask) if (Math.abs(g[i] - prev[i]) > 20) moving++;
   prev = g;
   if (moving > mask.length * 0.002) { still = 0; return; }
-  if (++still < 3) return; // wait until the image is still (dart stopped wobbling, arm gone)
+  if (++still !== 3) return; // once per still spell: the dart has stopped wobbling, the arm is gone
+  const t = findDart(px, ref, mask, w, h);
+  // drift: how far the picture has moved since the board was measured (shake, a sagging tripod); the tip is mapped back
+  // to where it would have been then, so the board need not be measured again (which could swallow a dart just thrown)
+  const tip = t.tip && [t.tip[0] + drift[0] + t.dx, t.tip[1] + drift[1] + t.dy], [bx, by] = tip ? apply(H, ...N(...tip)) : [];
+  const keep = () => { // this frame becomes the reference; after a real knock (8 px) measure the board again
+    ref = px; cand = null; drift = [drift[0] + t.dx, drift[1] + t.dy];
+    if (Math.hypot(...drift) > 8) refined = 0;
+  };
   const cur = game && game.cfg.players[state.cur];
-  if (pending || !cur || cur.bot || state.winner !== null) { ref = g; return; }
-  const d = new Uint8Array(w * h);
-  for (const i of mask) d[i] = Math.abs(g[i] - ref[i]) > 30;
-  const pts = [];
-  for (const i of mask) if (d[i] && d[i - 1] + d[i + 1] + d[i - w] + d[i + w] >= 2) pts.push([i % w, (i / w) | 0]);
-  if (pts.length < mask.length * 0.001) return; // nothing new
-  const before = ref;
-  ref = g;
-  if (pts.length > mask.length * 0.08) return; // big change (person, light): new reference, no dart
-  lastTip = N(...findTip(pts, g, before, w, h));
-  const [bx, by] = apply(H, ...lastTip);
-  throwDart({ ...scoreAt(bx, by), x: bx, y: by });
+  // no dart (or light, person, not on the board): keep the reference fresh so slow changes never pile up
+  // a tip off the board is a misreading more often than a real change there: drop it, but keep the reference (the dart
+  // in it would be lost); only if it stays, it is something else (a cloth, a cabinet door) and becomes the reference
+  if (t.kind === "dart" && Math.hypot(bx, by) > 240 && !fresh && !pending && ++offBoard < 3) { cand = null; return; }
+  offBoard = 0;
+  if (fresh || pending || !cur || cur.bot || state.winner !== null || t.kind !== "dart" || Math.hypot(bx, by) > 240) { fresh = false; return keep(); }
+  // a dart stays put; a flicker or a passing shadow does not: score only when the next still frames show the same tip
+  if (!cand || Math.hypot(tip[0] - cand[0], tip[1] - cand[1]) > 3) { cand = tip; still = 0; return; }
+  keep(); lastTip = N(...tip);
+  const d = { ...scoreAt(bx, by), x: bx, y: by };
+  lastLabel = label(d);
+  throwDart(d);
 }
 
 renderSetup();

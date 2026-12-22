@@ -177,13 +177,30 @@ assert.equal(detectBoard(noiseImg, 800, 450), null);
 
 // 3D: real dart shape (thin steel point, barrel, shaft, wide flight) in perspective: the POINT must be scored
 {
-  const { camera, render, gray, dart, tipOf } = await import("./dart3d.mjs");
+  const { camera, render, dart, tipOf } = await import("./dart3d.mjs");
   for (const C of [[0, -250, 2000], [850, -150, 1850]]) { // in front, and from the side
-    const cam = camera(C), base = gray(render(cam, []));
+    const cam = camera(C), base = render(cam, []);
     for (const t of [dart(0, 103, 0.05, 0.25), dart(166, 0, -0.1, 0.15)]) {
-      const [x, y] = tipOf(cam, gray(render(cam, [t])), base), err = Math.hypot(x - t.tip[0], y - t.tip[1]);
+      const [x, y] = tipOf(cam, render(cam, [t]), base), err = Math.hypot(x - t.tip[0], y - t.tip[1]);
       assert(err < 4, `Spitze ${err.toFixed(1)} mm daneben (Kamera ${C})`);
     }
+  }
+}
+// camera effects without a new dart must not count as a throw (auto exposure, shake); with one, it still counts
+{
+  const { camera, render, dart, tipOf } = await import("./dart3d.mjs");
+  const cam = camera([850, -150, 1850]), d1 = dart(0, 103, 0.05, 0.25), one = render(cam, [d1], 6), ref = one;
+  const two = render(cam, [d1, dart(166, 0, -0.1, 0.15)], 6), shift = (g, s) => g.map((_, i) => g[Math.min(g.length - 1, i + 4 * s)]); // RGBA: s pixels
+  const bright = px => px.map((v, i) => i % 4 === 3 ? v : v * 1.15);
+  assert.equal(tipOf(cam, bright(one), ref), "none");
+  assert.equal(tipOf(cam, shift(ref, cam.w + 1), ref), "none");
+  assert.equal(tipOf(cam, render(camera([850.7, -149.6, 1850]), [d1], 6), ref), "none"); // sub-pixel shake
+  for (const g of [bright(two), shift(two, cam.w)]) { const [x, y] = tipOf(cam, g, ref); assert(Math.hypot(x - 166, y) < 4, "D6 trotz Belichtung/Wackeln"); }
+  for (const sh of [[0.5, 0.5], [1.7, -1.7], [2.5, 1.5]]) { // picture moved by a fraction of a pixel / a few pixels
+    const c2 = camera([850, -150, 1850], 400, 400, 1500, sh);
+    assert.equal(tipOf(cam, render(c2, [d1], 6), ref), "none", "Wackeln " + sh + " ist kein Wurf");
+    const [x, y] = tipOf(cam, render(c2, [d1, dart(166, 0, -0.1, 0.15)], 6), ref);
+    assert(Math.hypot(x - 166, y) < 4, "D6 trotz Wackeln " + sh);
   }
 }
 console.log('alle Tests ok');

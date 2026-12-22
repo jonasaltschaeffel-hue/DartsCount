@@ -1,17 +1,19 @@
 // 3D check: a real dart (point, barrel, shaft, flight) stuck in the board, filmed in perspective; is the TIP scored?
-import { scoreAt, SEGS, homography, apply, findTip } from './game.js';
+import { scoreAt, SEGS, homography, apply, findDart } from './game.js';
 const BP = [[0, 170], [170, 0], [0, -170], [-170, 0]];
 const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const nrm = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export function camera(C, w = 400, h = 400, f = 1500) {
+export function camera(C, w = 400, h = 400, f = 1500, sh = [0, 0]) { // sh: picture shifted by (px), e.g. shake
   const fw = nrm(sub([0, 0, 0], C)), r = nrm(cross(fw, [0, 1, 0])), up = cross(r, fw);
-  const ray = (u, v) => nrm(fw.map((x, i) => x + (u - w / 2) / f * r[i] - (v - h / 2) / f * up[i]));
-  const proj = P => { const d = sub(P, C), z = dot(d, fw); return [w / 2 + f * dot(d, r) / z, h / 2 - f * dot(d, up) / z]; };
-  return { C, w, h, ray, proj, H: homography(BP.map(([x, y]) => proj([x, y, 0])).map(([x, y]) => [x / w, y / h]), BP) };
+  const ray = (u, v) => nrm(fw.map((x, i) => x + (u - sh[0] - w / 2) / f * r[i] - (v - sh[1] - h / 2) / f * up[i]));
+  const proj = P => { const d = sub(P, C), z = dot(d, fw); return [w / 2 + sh[0] + f * dot(d, r) / z, h / 2 + sh[1] - f * dot(d, up) / z]; };
+  const H = homography(BP.map(([x, y]) => proj([x, y, 0])).map(([x, y]) => [x / w, y / h]), BP), mask = [];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (Math.hypot(...apply(H, x / w, y / h)) < 260) mask.push(y * w + x);
+  return { C, w, h, ray, proj, H, mask };
 }
 const parts = [[0, 30, 1.2, [175, 175, 175]], [30, 78, 3.6, [105, 105, 110]], [78, 112, 2.2, [40, 40, 40]], [108, 150, 13, [40, 90, 210]]];
-let seed = 3; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+let seed = +(process.env.SEED || 3); const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 export function render(cam, darts, noise = +(process.env.NOISE || 4)) {
   const { C, w, h, ray } = cam, px = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -34,23 +36,18 @@ export function render(cam, darts, noise = +(process.env.NOISE || 4)) {
   }
   return px;
 }
-export const gray = px => { const g = new Uint8Array(px.length / 4); for (let i = 0; i < g.length; i++) g[i] = (px[4 * i] * 77 + px[4 * i + 1] * 150 + px[4 * i + 2] * 29) >> 8; return g; };
 export const dart = (x, y, ax = 0, ay = 0) => ({ tip: [x, y, 0], axis: nrm([ax, ay, 1]) });
-// same pixel rules as index.html tick()
+// same call as index.html tick() (RGBA frames): board mm of the new dart's tip, or "none" / "big"
 export function tipOf(cam, g, ref) {
-  const { w, h, H } = cam, d = new Uint8Array(w * h), pts = [], mask = [];
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (Math.hypot(...apply(H, x / w, y / h)) < 260) mask.push(y * w + x);
-  for (const i of mask) d[i] = Math.abs(g[i] - ref[i]) > 30;
-  for (const i of mask) if (d[i] && d[i - 1] + d[i + 1] + d[i - w] + d[i + w] >= 2) pts.push([i % w, (i / w) | 0]);
-  const t = findTip(pts, g, ref, w, h);
-  return apply(H, t[0] / w, t[1] / h);
+  const { w, h, H, mask } = cam, t = findDart(g, ref, mask, w, h);
+  return t.kind === "dart" ? apply(H, (t.tip[0] + t.dx) / w, (t.tip[1] + t.dy) / h) : t.kind; // undo the shift, as the app does
 }
 if (process.argv[2] === 'run') {
   const cams = { frontal: [0, -250, 2000], 'seitlich 25°': [850, -150, 1850], 'oben seitlich': [-700, 500, 1900], 'unten 30°': [200, -1100, 1800] };
   const throws = [dart(0, 103, 0.05, 0.25), dart(166, 0, -0.1, 0.15), dart(-40, -120, 0.2, 0.3), dart(5, -3, -0.15, 0.2), dart(90, -140, 0, -0.1)];
   for (const [name, C] of Object.entries(cams)) {
-    const cam = camera(C), base = gray(render(cam, [])), errs = [];
-    for (const t of throws) { const p = tipOf(cam, gray(render(cam, [t])), base); errs.push(Math.hypot(p[0] - t.tip[0], p[1] - t.tip[1])); }
+    const cam = camera(C), base = render(cam, []), errs = [];
+    for (const t of throws) { const p = tipOf(cam, render(cam, [t]), base); errs.push(Math.hypot(p[0] - t.tip[0], p[1] - t.tip[1])); }
     console.log(name.padEnd(14), errs.map(e => e.toFixed(1).padStart(5)).join(' '), 'mm');
   }
 }

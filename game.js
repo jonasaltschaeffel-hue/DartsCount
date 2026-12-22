@@ -402,42 +402,137 @@ export function apply(H, x, y) {
 }
 
 // Dart tip from the changed-pixel blob. Long blob (dart seen from the side): thin end along the main axis, the
-// flight being the wide end. Short blob (seen from the front, flight covers most): the pixel sticking out farthest.
-// With the grey frames (g = now, ref = before) it then follows that direction past the blob: the steel point is only
-// 1-2 px wide and fails the blob threshold, so the blob alone ends at the barrel, up to 2 cm from where the point sits.
-export function findTip(pts, g, ref, w, h) {
+// flight being the wide end. Short blob (seen from the front, flight covers most): the direction in which a thin
+// point sticks out of the blob farthest; if none does, the dart is seen end-on and the flight hides the point.
+// With the change map D (per pixel: how much it changed) it walks past the blob: the steel point is only 1-2 px
+// wide and fails the blob threshold, so the blob alone ends at the barrel, up to 2 cm from where the point sits.
+export function findTip(pts, D, w, h, thr = 14, W = D) { // W: stricter map for the faint (averaged) steps // thr: change that still counts as the point (above camera noise)
   const n = pts.length;
   let mx = 0, my = 0, cxx = 0, cyy = 0, cxy = 0;
   for (const [x, y] of pts) { mx += x; my += y; }
   mx /= n; my /= n;
   for (const [x, y] of pts) { cxx += (x - mx) ** 2; cyy += (y - my) ** 2; cxy += (x - mx) * (y - my); }
-  const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - det)), l2 = tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - det));
-  let x, y, vx, vy;
-  if (l1 > 6 * l2) {
+  const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, s = Math.sqrt(Math.max(0, tr * tr / 4 - det)), long = tr / 2 + s > 6 * (tr / 2 - s);
+  // step along (vx, vy); a change within 2 px of the line is still the point, and the walk re-centres on it, so a
+  // slightly wrong direction still follows the point to its end. Returns the end and how far it got.
+  // A pale point on a pale field is faint pixel by pixel, but not summed along its line: so a step also counts while
+  // the last 6 steps average above half the threshold (soft; not while still choosing among directions).
+  const walk = (x, y, vx, vy, soft = true) => {
+    let cx = x, cy = y, tx = x, ty = y, len = 0;
+    const recent = [];
+    if (D) for (let k = 1, miss = 0; k < 80 && miss < 9; k++) {
+      cx += vx; cy += vy;
+      let best = 0, bo = 0, faint = 0;
+      for (const o of [0, -1, 1, -2, 2]) {
+        const px = Math.round(cx - o * vy), py = Math.round(cy + o * vx), i = py * w + px, ok = px >= 0 && py >= 0 && px < w && py < h;
+        if (ok && D[i] > best) { best = D[i]; bo = o; }
+        if (ok) faint = Math.max(faint, W[i]);
+      }
+      recent.push(Math.min(faint, 2 * thr)); if (recent.length > 6) recent.shift();
+      const strong = best > thr, weak = soft && faint > thr / 2 && recent.length === 6 && recent.reduce((a, b) => a + b, 0) / 6 > thr / 2;
+      if (!strong && !weak) { miss++; continue; }
+      miss = 0;
+      if (strong) { cx -= bo * vy * 0.5; cy += bo * vx * 0.5; } // re-centre only on a clear pixel
+      tx = cx; ty = cy; len = k;
+    }
+    return [tx, ty, len];
+  };
+  // outermost blob pixel near the line from the centre in direction (vx, vy)
+  const edge = (vx, vy) => pts.reduce((b, [x, y]) => { const t = (x - mx) * vx + (y - my) * vy; return Math.abs((x - mx) * vy - (y - my) * vx) <= 2 && t > b[2] ? [x, y, t] : b; }, [mx, my, -Infinity]);
+  if (long) {
     const a = Math.atan2(2 * cxy, cxx - cyy) / 2;
-    vx = Math.cos(a); vy = Math.sin(a);
+    let vx = Math.cos(a), vy = Math.sin(a);
     const t = pts.map(([x, y]) => (x - mx) * vx + (y - my) * vy).sort((p, q) => p - q);
     const lo = t[0], hi = t[n - 1], band = (hi - lo) * 0.3;
     const nLo = t.filter(v => v < lo + band).length, nHi = t.filter(v => v > hi - band).length;
-    if (nLo < nHi) { vx = -vx; vy = -vy; }
-    const tip = nLo < nHi ? -t[Math.floor(n * 0.01)] : t[Math.ceil(n * 0.99) - 1];
-    x = mx + tip * vx; y = my + tip * vy;
-  } else {
-    const far = pts.reduce((b, p) => Math.hypot(p[0] - mx, p[1] - my) > Math.hypot(b[0] - mx, b[1] - my) ? p : b), d = Math.hypot(far[0] - mx, far[1] - my);
-    if (d < 1.8 * Math.sqrt(tr / n)) return [mx, my]; // nothing sticks out: seen end-on, the flight hides the point
-    [x, y] = far; vx = (x - mx) / d; vy = (y - my) / d;
+    // the tip end is where a thin line (the steel point) carries on out of the blob; the flight end has none. Only if
+    // neither or both do, the narrower end wins (a flight over an older dart's flight can look narrow).
+    const lo1 = t[Math.floor(n * 0.01)], hi1 = t[Math.ceil(n * 0.99) - 1];
+    const atLo = walk(mx + lo1 * vx, my + lo1 * vy, -vx, -vy, false), atHi = walk(mx + hi1 * vx, my + hi1 * vy, vx, vy, false);
+    const loIsTip = atLo[2] >= 4 && atHi[2] < 2 ? true : atHi[2] >= 4 && atLo[2] < 2 ? false : nLo < nHi;
+    return (loIsTip ? walk(mx + lo1 * vx, my + lo1 * vy, -vx, -vy) : walk(mx + hi1 * vx, my + hi1 * vy, vx, vy)).slice(0, 2);
   }
-  if (!g) return [x, y];
-  const diffs = [];
-  for (let i = 0; i < g.length; i += 97) diffs.push(Math.abs(g[i] - ref[i]));
-  const thr = Math.max(10, 4 * diffs.sort((p, q) => p - q)[diffs.length >> 1]); // above the camera's noise
-  let last = 0;
-  for (let k = 1, miss = 0; k < 80 && miss < 4; k++) { // weak change within 1 px of the axis line = still the point
-    const hit = [-1, 0, 1].some(o => {
-      const px = Math.round(x + k * vx - o * vy), py = Math.round(y + k * vy + o * vx);
-      return px >= 0 && py >= 0 && px < w && py < h && Math.abs(g[py * w + px] - ref[py * w + px]) > thr;
-    });
-    if (hit) { last = k; miss = 0; } else miss++;
+  let best = { len: 0 };
+  for (let k = 0; k < 24; k++) {
+    const vx = Math.cos(k * Math.PI / 12), vy = Math.sin(k * Math.PI / 12), [x, y] = edge(vx, vy), len = walk(x, y, vx, vy, false)[2];
+    if (len > best.len) best = { len, x, y, vx, vy };
   }
-  return [x + last * vx, y + last * vy];
+  if (best.len < 3) return [mx, my]; // nothing sticks out: seen end-on, the flight hides the point
+  return walk(best.x, best.y, best.vx, best.vy).slice(0, 2);
+}
+
+// New dart between two still RGBA frames (px = now, rpx = before), only inside mask (pixel indices).
+// Returns { kind: "dart" | "none" (nothing new) | "big" (light, person: take px as the new reference), tip (px), dx, dy (shift of
+// the picture since rpx, px, to a fraction of a pixel) }. Colour, not grey: a grey barrel on the red double ring has almost the same brightness.
+// The iPhone shifts the picture by a few pixels (shake, stabilisation) and re-exposes after an arm was in view;
+// both would light up every edge of the board as "new", so rpx is first aligned to px in position and brightness.
+export function findDart(px, rpx, mask, w, h) {
+  const med = a => a.sort((p, q) => p - q)[a.length >> 1], lum = (a, i) => a[4 * i] * 0.3 + a[4 * i + 1] * 0.59 + a[4 * i + 2] * 0.11;
+  let fit = { err: Infinity };
+  const errs = new Map(), samp = []; // sample pixels far enough from the border for every shift tried
+  for (let k = 0; k < mask.length; k += 19) { const x = mask[k] % w, y = (mask[k] / w) | 0; if (x > 4 && y > 4 && x < w - 5 && y < h - 5) samp.push(mask[k]); }
+  const gain = med(samp.filter(i => lum(rpx, i) > 30).map(i => lum(px, i) / lum(rpx, i))) || 1; // exposure; a shift hardly changes it
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    const o = dy * w + dx;
+    let err = 0;
+    for (const i of samp) err += Math.abs(lum(px, i) - gain * lum(rpx, i + o));
+    err /= samp.length; // mean, not median: only edges tell shifts apart
+    errs.set(dx + "," + dy, err);
+    if (err < fit.err) fit = { err, dx, dy, gain };
+  }
+  fit.noise = med(samp.map(i => Math.abs(lum(px, i) - gain * lum(rpx, i + fit.dy * w + fit.dx))));
+  // sub-pixel: vertex of the parabola through the errors left/right (up/down) of the best whole-pixel shift
+  const sub = (a, b) => { const e0 = fit.err, e1 = errs.get(a), e2 = errs.get(b), c = e1 - 2 * e0 + e2; return !(c > 0) ? 0 : Math.max(-0.5, Math.min(0.5, (e1 - e2) / (2 * c))); };
+  const dx = fit.dx + sub(fit.dx - 1 + "," + fit.dy, fit.dx + 1 + "," + fit.dy), dy = fit.dy + sub(fit.dx + "," + (fit.dy - 1), fit.dx + "," + (fit.dy + 1));
+  const rc = new Float32Array(w * h * 3); // aligned reference, RGB, bilinear at the sub-pixel shift
+  const ix = Math.floor(dx), iy = Math.floor(dy), fx = dx - ix, fy = dy - iy;
+  for (let y = Math.max(0, -iy); y < Math.min(h, h - iy - 1); y++) for (let x = Math.max(0, -ix); x < Math.min(w, w - ix - 1); x++) {
+    const j = 4 * ((y + iy) * w + x + ix), i = 3 * (y * w + x);
+    for (let c = 0; c < 3; c++) rc[i + c] = fit.gain * ((rpx[j + c] * (1 - fx) + rpx[j + 4 + c] * fx) * (1 - fy) + (rpx[j + 4 * w + c] * (1 - fx) + rpx[j + 4 * w + 4 + c] * fx) * fy);
+  }
+  const dist = (i, j) => Math.max(Math.abs(px[4 * i] - rc[3 * j]), Math.abs(px[4 * i + 1] - rc[3 * j + 1]), Math.abs(px[4 * i + 2] - rc[3 * j + 2]));
+  const rdist = (i, j) => Math.max(Math.abs(rc[3 * i] - rc[3 * j]), Math.abs(rc[3 * i + 1] - rc[3 * j + 1]), Math.abs(rc[3 * i + 2] - rc[3 * j + 2]));
+  const thr = Math.max(30, 6 * fit.noise);
+  // D: differs from EVERY pixel around its old place (a dart is new there, an edge moved by a fraction of a pixel is not).
+  // E (finer, for the 1-2 px steel point): change minus what half a pixel of shift can do at an edge, and at most
+  // twice D, so an edge left over from the shift (D about 0) never passes for the point.
+  // W (for the faint, averaged steps of the point): change minus the whole edge, so no shift residue adds up.
+  const D = new Float32Array(w * h), E = new Float32Array(w * h), W = new Float32Array(w * h), P = new Float32Array(w * h), on = new Uint8Array(w * h);
+  for (const i of mask) P[i] = dist(i, i);
+  const noise = med(Array.from({ length: mask.length / 13 | 0 }, (_, k) => P[mask[13 * k]])); // typical colour change of an unchanged pixel
+  const thrTip = Math.max(14, 2.5 * noise); // < thr; D, E <= P, so below thrTip nothing can count
+  for (const i of mask) {
+    if (P[i] <= thrTip / 2) { D[i] = P[i]; continue; } // E only matters from half thrTip up (summed along the point)
+    let m = Infinity, grad = 0;
+    for (const j of [i, i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1]) { m = Math.min(m, dist(i, j)); grad = Math.max(grad, rdist(i, j)); }
+    D[i] = m; E[i] = Math.min(P[i] - 0.25 * grad, 2 * m); W[i] = Math.min(P[i] - grad, 2 * m);
+  }
+  const out = kind => ({ kind, dx, dy });
+  let total = 0;
+  for (const i of mask) if (D[i] > thr && (D[i - 1] > thr) + (D[i + 1] > thr) + (D[i - w] > thr) + (D[i + w] > thr) >= 2) { on[i] = 1; total++; }
+  const pxPerMm = Math.sqrt(mask.length / (Math.PI * 260 * 260)); // mask = 260 mm around the board
+  if (total < mask.length * 0.001) return out("none");
+  // one dart changes at most ~2200 mm² of the picture (simulated from all sides); more is a person, light, or darts pulled
+  if (total > 3200 * pxPerMm ** 2) return out("big");
+  // connected blobs; the dart is the biggest one plus pieces close to it (a flight over red can split it)
+  const comps = [], seen = new Uint8Array(w * h);
+  for (const i of mask) if (on[i] && !seen[i]) {
+    const c = [i]; seen[i] = 1;
+    for (let k = 0; k < c.length; k++) for (const j of [c[k] - 1, c[k] + 1, c[k] - w, c[k] + w]) if (on[j] && !seen[j]) { seen[j] = 1; c.push(j); }
+    comps.push(c);
+  }
+  comps.sort((a, b) => b.length - a.length);
+  // a dart covers at least ~2 cm² of the picture (seen end-on: the flight); compression and shake leave only crumbs
+  if (comps[0].length < 200 * pxPerMm ** 2) return out("none");
+  const box = c => { let x0 = w, y0 = h, x1 = 0, y1 = 0; for (const i of c) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; };
+  // pieces of the same dart lie within a dart's length (16 cm) of the biggest piece: barrel and flight often split.
+  // They are real pieces (a barrel alone can be 30 px); crumbs left by a shifted edge are smaller and would tilt the axis.
+  const [x0, y0, x1, y1] = box(comps[0]), reach = 160 * pxPerMm, minPiece = Math.max(10, 0.04 * comps[0].length);
+  const kept = comps.filter(c => { const [a, b, cc, dd] = box(c); return c.length >= minPiece && a < x1 + reach && cc > x0 - reach && b < y1 + reach && dd > y0 - reach; }).flat();
+  // the strict map erodes the thin shaft and point, which tilts the axis: take the dart's pixels from the plain
+  // difference, but only within 2 px of the blob (elsewhere it also holds edges moved by a fraction of a pixel)
+  const near = new Uint8Array(w * h), pts = [], big = i => P[i] > thr;
+  for (const i of kept) for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) near[i + oy * w + ox] = 1;
+  for (const i of mask) if (near[i] && big(i) && big(i - 1) + big(i + 1) + big(i - w) + big(i + w) >= 2) pts.push([i % w, (i / w) | 0]);
+  return { ...out("dart"), tip: findTip(pts, E, w, h, thrTip, W) };
 }

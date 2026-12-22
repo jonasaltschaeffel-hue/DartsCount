@@ -43,7 +43,7 @@ Findet die App die Scheibe nicht, färbt sie im Kamerabild alles ein, was sie al
 | Kaum Rot/Grün im Bild | mehr Licht, näher heran; die Ringe müssen eingefärbt erscheinen |
 | Rot/Grün gesehen, aber keine Ringe erkannt | ganze Scheibe ins Bild, Handy ruhig halten, nichts Rotes/Grünes direkt neben der Scheibe |
 | Ringe gefunden, aber das Muster passt nicht | die 20 muss oben sein; Handy nicht quer gedreht im Bild |
-5. Nach jeder Aufnahme die Darts ziehen und „Darts gezogen“ tippen.
+5. Nach jeder Aufnahme die Darts ziehen und „Darts gezogen“ tippen (die Reihenfolge ist egal: das erste ruhige Bild danach gilt als leere Scheibe).
 
 ### Entfernung
 
@@ -64,7 +64,14 @@ Falsch erkannte Darts mit „Rückgängig“ entfernen und über das Ziffernfeld
 
 Zuerst sucht die App die roten und grünen Ringe (nach Farbton, daher auch bei schwachem oder farbigem Licht). An den äußeren Rand des Doppelrings passt sie robust eine Ellipse an (RANSAC: Rahmen, Holz oder Bildrauschen werden ignoriert). Das rote Bull in der Mitte liefert die Perspektive, das Rot-Grün-Muster der Segmente (die 20 hat ein rotes Doppel) die Drehung. Daraus entsteht die Umrechnung vom Kamerabild auf die Scheibe.
 
-Danach vergleicht die App jedes ruhige Kamerabild mit dem Bild vor dem Wurf. Die geänderten Pixel bilden den Dart; die Spitze ist das schmale Ende (der Flight ist breit). Weil die Stahlspitze im Bild nur 1–2 Pixel dünn ist, folgt die App der Dartachse über den Barrel hinaus mit feinerer Schwelle bis zur echten Spitze; gewertet wird, wo die Spitze in der Scheibe steckt (geprüft mit einer 3D-Simulation, auf ±3 mm). Die Bildposition der Spitze wird in Millimeter auf der Scheibe umgerechnet, daraus ergibt sich das Feld.
+Danach vergleicht die App jedes ruhige Kamerabild mit dem Bild vor dem Wurf, in Farbe (ein grauer Barrel auf dem roten Doppel ist in Graustufen fast unsichtbar):
+
+- **Wackeln und Belichtung:** Vorher wird das alte Bild auf Bruchteile eines Pixels an das neue angeglichen und in der Helligkeit angepasst. Ein Pixel gilt nur als neu, wenn er sich von seiner ganzen alten Umgebung unterscheidet. So erzeugen Stativwackeln, Video-Stabilisierung und Belichtungsautomatik keine Phantom-Würfe. Ein schleichendes Absacken des Handys wird mitgerechnet.
+- **Der Dart:** ein zusammenhängender Fleck von mindestens 2 cm² und höchstens etwa einem Dart Fläche (mehr ist eine Person, Licht oder gezogene Darts). Barrel und Flight dürfen getrennt erscheinen.
+- **Die Spitze:** das Ende, an dem eine dünne Linie aus dem Fleck ragt. Die App folgt der Stahlspitze (1–2 Pixel) über den Barrel hinaus, auch über blasse Stellen, bis zum Ende; gewertet wird, wo die Spitze in der Scheibe steckt.
+- **Bestätigung:** Ein Wurf zählt erst, wenn zwei ruhige Bilder nacheinander dieselbe Spitze zeigen. Ein Flackern oder ein vorbeiziehender Schatten zählt nicht.
+
+Geprüft mit einer 3D-Simulation (echte Dartform, vier Blickwinkel, Rauschen, Wackeln: meist unter 2 mm) und einem Browser-Härtetest mit Belichtungssprüngen, Wackeln und Arm im Bild (keine Phantome, keine verpassten Würfe; Fehler nur direkt am Draht). Grenze ist die Kameraauflösung: Bei 2 m Abstand ist ein Pixel etwa 1,4 mm, daher ist näher (1,5 m) genauer.
 
 Mit nur einer Kamera ist das ungenauer als Systeme mit mehreren Kameras: Rechne mit gelegentlichen Korrekturen.
 
